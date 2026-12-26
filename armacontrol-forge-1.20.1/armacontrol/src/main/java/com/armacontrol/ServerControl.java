@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -42,10 +43,25 @@ public class ServerControl {
         PENDING.add(en);
     }
 
-    private static boolean isWeapon(ResourceLocation id) {
+    // Powerborne lanza "palladium:custom_projectile" y distingue las armas con etiquetas
+    private static boolean isWeapon(Entity w, ResourceLocation id) {
         if (Config.ENTITIES.get().contains(id.toString())) return true;
-        String p = id.getPath();
-        return id.getNamespace().equals("powerborne") && (p.contains("mjolnir") || p.contains("stormbreaker"));
+        if (w.getTags().contains("powerborne.mjolnir_jump")) return false; // modo salto: vas montado
+        boolean tagged = w.getTags().contains("powerborne.mjolnir_projectile")
+                || w.getTags().contains("powerborne.stormbreaker_projectile");
+        return tagged && returnTicks(w) == 0; // no tomar un arma que ya viene de vuelta
+    }
+
+    private static int returnTicks(Entity w) {
+        return w.saveWithoutId(new CompoundTag()).getCompound("KubeJSPersistentData").getInt("ReturnTicks");
+    }
+
+    // Mismo comando que usa Powerborne: 0 = en vuelo, 1 = regresa a la mano
+    private static void setReturnTicks(Entity w, int value) {
+        if (w.getServer() == null) return;
+        w.getServer().getCommands().performPrefixedCommand(
+                w.createCommandSourceStack().withPermission(2).withSuppressedOutput(),
+                "data merge entity @s {KubeJSPersistentData:{ReturnTicks:" + value + "}}");
     }
 
     private static void tryStart(Entity w) {
@@ -57,7 +73,7 @@ public class ServerControl {
         ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(w.getType());
         if (id == null) return;
         if (Config.DEBUG.get()) owner.sendSystemMessage(Component.literal("[armacontrol] entidad: " + id));
-        if (!isWeapon(id) || SESSIONS.containsKey(owner.getUUID())) return;
+        if (!isWeapon(w, id) || SESSIONS.containsKey(owner.getUUID())) return;
 
         Session s = new Session();
         s.weapon = w;
@@ -87,6 +103,7 @@ public class ServerControl {
         if (!s.weapon.isRemoved()) {
             s.weapon.setDeltaMovement(s.vel.scale(0.4));
             s.weapon.hurtMarked = true;
+            if (!s.weapon.getTags().isEmpty()) setReturnTicks(s.weapon, 1);
         }
         Network.CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Network.Stop());
     }
@@ -118,6 +135,9 @@ public class ServerControl {
             // Pared o límite de distancia: se suelta el control
             if (hit.getType() != HitResult.Type.MISS
                     || next.distanceTo(p.position()) > Config.RANGE.get()) { end(p); continue; }
+
+            // Si golpeó algo, Powerborne intenta devolverla: se mantiene en vuelo
+            if (returnTicks(w) > 0) setReturnTicks(w, 0);
 
             s.pos = next;
             w.setPos(next.x, next.y, next.z);
