@@ -2,24 +2,39 @@ package com.armacontrol;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -28,17 +43,23 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
 public class ServerControl {
+    private static final int BREAK_AFTER = 3 * 20; // ticks de vuelo antes de poder romper
+
     private static class Session {
         Entity weapon; Vec3 pos, vel; float yaw, pitch; int ticks;
     }
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private static final List<Entity> PENDING = new ArrayList<>();
+    private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
     @SubscribeEvent
     public static void join(EntityJoinLevelEvent e) {
-        if (e.getLevel().isClientSide() || e.loadedFromDisk()) return;
+        if (e.getLevel().isClientSide()) return;
         Entity en = e.getEntity();
+        // Las etiquetas pueden leerse aquí; se filtran al publicar
+        if (en instanceof ArmorStand stand) STANDS.add(stand);
+        if (e.loadedFromDisk()) return;
         if (en instanceof LivingEntity || en instanceof ItemEntity) return;
         PENDING.add(en);
     }
@@ -56,12 +77,46 @@ public class ServerControl {
         return w.saveWithoutId(new CompoundTag()).getCompound("KubeJSPersistentData").getInt("ReturnTicks");
     }
 
-    // Mismo comando que usa Powerborne: 0 = en vuelo, 1 = regresa a la mano
-    private static void setReturnTicks(Entity w, int value) {
+    // Golpear entidades o bloques ya no hace volver el arma (el rayo se conserva)
+    private static void disableReturnOnHit(Entity w) {
+        boolean lightning = w.getTags().contains("powerborne.mjolnir_lightning")
+                || w.getTags().contains("powerborne.stormbreaker_lightning");
+        command(w, "data merge entity @s {CommandOnEntityHit:\""
+                + (lightning ? "summon lightning_bolt ~ ~ ~" : "") + "\",CommandOnBlockHit:\"\"}");
+    }
+
+    private static void command(Entity w, String text) {
         if (w.getServer() == null) return;
         w.getServer().getCommands().performPrefixedCommand(
-                w.createCommandSourceStack().withPermission(2).withSuppressedOutput(),
-                "data merge entity @s {KubeJSPersistentData:{ReturnTicks:" + value + "}}");
+                w.createCommandSourceStack().withPermission(2).withSuppressedOutput(), text);
+    }
+
+    // Mismo comando que usa Powerborne: 0 = en vuelo, 1 = regresa a la mano
+    private static void setReturnTicks(Entity w, int value) {
+        command(w, "data merge entity @s {KubeJSPersistentData:{ReturnTicks:" + value + "}}");
+    }
+
+    // Rompe 3x3 sobre la cara golpeada
+    private static void breakArea(ServerPlayer p, BlockHitResult hit) {
+        ServerLevel level = p.serverLevel();
+        Direction.Axis axis = hit.getDirection().getAxis();
+        for (int a = -1; a <= 1; a++) {
+            for (int b = -1; b <= 1; b++) {
+                BlockPos pos = switch (axis) {
+                    case X -> hit.getBlockPos().offset(0, a, b);
+                    case Y -> hit.getBlockPos().offset(a, 0, b);
+                    case Z -> hit.getBlockPos().offset(a, b, 0);
+                };
+                BlockState state = level.getBlockState(pos);
+                // No rompe aire, líquidos, bedrock, cofres ni zonas protegidas
+                if (state.isAir() || state.getDestroySpeed(level, pos) < 0 || state.hasBlockEntity()
+                        || state.getCollisionShape(level, pos).isEmpty()
+                        || !level.mayInteract(p, pos)
+                        || p.blockActionRestricted(level, pos, p.gameMode.getGameModeForPlayer())) continue;
+                if (MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, state, p))) continue;
+                level.destroyBlock(pos, false, p);
+            }
+        }
     }
 
     private static void tryStart(Entity w) {
@@ -82,6 +137,7 @@ public class ServerControl {
         s.pitch = owner.getXRot();
         s.vel = Vec3.directionFromRotation(s.pitch, s.yaw).scale(Config.SPEED.get());
         SESSIONS.put(owner.getUUID(), s);
+        if (!w.getTags().isEmpty()) disableReturnOnHit(w);
         ServerPlayer target = owner;
         Network.CHANNEL.send(PacketDistributor.PLAYER.with(() -> target), new Network.Start(w.getId()));
     }
@@ -114,6 +170,7 @@ public class ServerControl {
         List<Entity> news = new ArrayList<>(PENDING);
         PENDING.clear();
         news.forEach(ServerControl::tryStart);
+        if (e.getServer().getTickCount() % 20 == 0) publishStands(e.getServer());
 
         for (UUID uuid : new ArrayList<>(SESSIONS.keySet())) {
             Session s = SESSIONS.get(uuid);
@@ -130,11 +187,18 @@ public class ServerControl {
             s.vel = dir.normalize().scale(speed);
             Vec3 next = s.pos.add(s.vel);
 
-            HitResult hit = w.level().clip(new ClipContext(s.pos, next,
+            if (next.distanceTo(p.position()) > Config.RANGE.get()) { end(p); continue; }
+
+            BlockHitResult hit = w.level().clip(new ClipContext(s.pos, next,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, w));
-            // Pared o límite de distancia: se suelta el control
-            if (hit.getType() != HitResult.Type.MISS
-                    || next.distanceTo(p.position()) > Config.RANGE.get()) { end(p); continue; }
+            // Pasados 3 segundos, rompe lo que choca y sigue volando
+            for (int i = 0; i < 3 && s.ticks >= BREAK_AFTER && hit.getType() != HitResult.Type.MISS; i++) {
+                breakArea(p, hit);
+                hit = w.level().clip(new ClipContext(s.pos, next,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, w));
+            }
+            // Antes de los 3 segundos, o si el bloque no se puede romper, se suelta el control
+            if (hit.getType() != HitResult.Type.MISS) { end(p); continue; }
 
             // Si golpeó algo, Powerborne intenta devolverla: se mantiene en vuelo
             if (returnTicks(w) > 0) setReturnTicks(w, 0);
@@ -150,12 +214,66 @@ public class ServerControl {
 
     @SubscribeEvent
     public static void hurt(LivingHurtEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p) end(p);
+        // El rayo de tu propio golpe no corta el control
+        if (e.getEntity() instanceof ServerPlayer p && !e.getSource().is(DamageTypeTags.IS_LIGHTNING)) end(p);
+    }
+
+    // Compartir armas: quien la recoge pasa a ser el dueño (antes de que Powerborne lo revise)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void share(PlayerInteractEvent.EntityInteract e) {
+        if (!(e.getEntity() instanceof ServerPlayer p)) return;
+        Entity target = e.getTarget();
+        boolean mjolnir = target.getTags().contains("powerborne.mjolnir");
+        if (!mjolnir && !target.getTags().contains("powerborne.stormbreaker")) return;
+        if (mjolnir && !isWorthy(p)) return; // el Mjolnir sigue exigiendo ser digno
+        String text = "data merge entity @s {KubeJSPersistentData:{OwnerUUID:\"" + p.getStringUUID() + "\"}}";
+        command(target, text);
+        if (target.getVehicle() != null) command(target.getVehicle(), text);
+    }
+
+    private static boolean isWorthy(ServerPlayer p) {
+        Advancement a = p.server.getAdvancements()
+                .getAdvancement(new ResourceLocation("powerborne", "worthiness/worthy"));
+        return a != null && p.getAdvancements().getOrStartProgress(a).isDone();
+    }
+
+    // Anota cada arma dejada en la lista de "Call Weapon" de todos los jugadores
+    private static void publishStands(MinecraftServer server) {
+        STANDS.removeIf(st -> st.isRemoved()
+                || !(st.getTags().contains("powerborne.mjolnir") || st.getTags().contains("powerborne.stormbreaker")));
+        for (ArmorStand st : STANDS) {
+            if (st.getTags().contains("powerborne.fresh")) continue; // el del cráter hay que levantarlo
+            ItemStack item = st.getMainHandItem();
+            if (item.isEmpty()) continue;
+            boolean mjolnir = st.getTags().contains("powerborne.mjolnir");
+
+            CompoundTag entry = new CompoundTag();
+            entry.putDouble("x", st.getX());
+            entry.putDouble("y", st.getY());
+            entry.putDouble("z", st.getZ());
+            entry.putString("dim", st.level().dimension().location().toString());
+            entry.putString("itemId", String.valueOf(ForgeRegistries.ITEMS.getKey(item.getItem())));
+            if (item.getTag() != null) entry.putString("tagSnbt", item.getTag().toString());
+
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                if (mjolnir && !isWorthy(p)) continue;
+                try {
+                    // Datos persistentes que KubeJS guarda en el jugador
+                    CompoundTag data = (CompoundTag) p.getClass().getMethod("kjs$getPersistentData").invoke(p);
+                    CompoundTag list = data.getCompound("MjolnirStandLocs");
+                    list.put(st.getStringUUID(), entry.copy());
+                    data.put("MjolnirStandLocs", list);
+                } catch (ReflectiveOperationException ex) {
+                    if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] " + ex));
+                }
+            }
+        }
     }
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent e) {
         SESSIONS.clear();
         PENDING.clear();
+        STANDS.clear();
     }
 }
