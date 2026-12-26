@@ -1,0 +1,20 @@
+COMPILAR
+A) PC: instala JDK 17 y Gradle 8.8, abre una terminal en esta carpeta y ejecuta: gradle build
+   El .jar sale en build/libs/
+B) Sin instalar nada: sube el contenido de la carpeta (incluida .github) a un repositorio de GitHub,
+   entra en Actions y descarga "armacontrol-jar".
+
+INSTALAR
+Forge 1.20.1 + Curios API + Palladium (y sus dependencias) + Powerborne Heroes + este jar.
+
+USAR
+- Pon el escudo en el slot de espalda de Curios.
+- Agáchate y lanza el Mjolnir o Stormbreaker. Apunta con el ratón. Vuelve a agacharte para soltar.
+- El vibranium solo aparece en chunks nuevos.
+
+SI ALGO NO FUNCIONA (config/armacontrol-common.toml)
+- Cámara no sigue al arma: pon debug = true, lanza agachado y copia el ID del chat en "entidades".
+- Escudo no entra en la espalda: mira su ID con F3+H. Cambia "escudo" en la config Y también
+  src/main/resources/data/curios/tags/items/back.json, y recompila.
+- Escudo se ve plano: pon vista = "THIRD_PERSON_RIGHT_HAND".
+- Escudo mal colocado: ajusta altura, separacion y escala.

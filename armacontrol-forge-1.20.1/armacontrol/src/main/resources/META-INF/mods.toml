@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+[[mods]]
+modId="armacontrol"
+version="1.0.0"
+displayName="Control de Armas (addon de Powerborne)"
+description="Escudo en la espalda, Mjolnir y Stormbreaker dirigibles y vibranium en el mundo."
+[[dependencies.armacontrol]]
+modId="curios"
+mandatory=true
+versionRange="[5.4,)"
+ordering="AFTER"
+side="BOTH"
