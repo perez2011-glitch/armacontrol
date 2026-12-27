@@ -1,5 +1,7 @@
 package com.armacontrol;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -7,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.ToIntFunction;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -35,6 +39,7 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -281,6 +286,36 @@ public class ServerControl {
                 } catch (ReflectiveOperationException ex) {
                     if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] " + ex));
                 }
+            }
+        }
+    }
+
+    // El proyectil de Palladium solo se envía a 4 chunks (60 bloques): se amplía a 32
+    @SubscribeEvent
+    public static void widenTracking(ServerAboutToStartEvent e) {
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
+                new ResourceLocation("palladium", "custom_projectile"));
+        if (type == null || type.clientTrackingRange() >= 32) return;
+        ToIntFunction<EntityType<?>> wide = t -> 32;
+        // Se prueba cada campo y solo se queda el que de verdad cambia el alcance
+        for (Field field : EntityType.class.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            boolean number = field.getType() == int.class;
+            if (!number && field.getType() != ToIntFunction.class) continue;
+            try {
+                field.setAccessible(true);
+                Object old = field.get(type);
+                field.set(type, number ? (Object) 32 : wide);
+                int result;
+                try {
+                    result = type.clientTrackingRange();
+                } catch (RuntimeException ex) {
+                    result = -1;
+                }
+                if (result == 32) return;
+                field.set(type, old);
+            } catch (ReflectiveOperationException ex) {
+                return;
             }
         }
     }
