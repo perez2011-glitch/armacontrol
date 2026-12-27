@@ -22,6 +22,7 @@ public class ArmaControl {
     public ArmaControl() {
         FEATURES.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        com.armacontrol.vehicles.Vehicles.register(FMLJavaModLoadingContext.get().getModEventBus());
         Network.register();
     }
 }
