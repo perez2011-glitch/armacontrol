@@ -177,8 +177,11 @@ public class ServerControl {
             ServerPlayer p = e.getServer().getPlayerList().getPlayer(uuid);
             if (p == null) { SESSIONS.remove(uuid); continue; }
             Entity w = s.weapon;
+            boolean storm = w.getTags().contains("powerborne.stormbreaker_projectile");
+            int seconds = storm ? Config.SECONDS_STORM.get() : Config.SECONDS.get();
+            s.ticks++;
             if (w.isRemoved() || !p.isAlive() || w.level() != p.level()
-                    || ++s.ticks > Config.SECONDS.get() * 20) { end(p); continue; }
+                    || (seconds > 0 && s.ticks > seconds * 20L)) { end(p); continue; }
 
             double speed = Config.SPEED.get(), t = Config.TURN.get();
             Vec3 want = Vec3.directionFromRotation(s.pitch, s.yaw);
@@ -187,7 +190,19 @@ public class ServerControl {
             s.vel = dir.normalize().scale(speed);
             Vec3 next = s.pos.add(s.vel);
 
-            if (next.distanceTo(p.position()) > Config.RANGE.get()) { end(p); continue; }
+            double range = storm ? Config.RANGE_STORM.get() : Config.RANGE.get();
+            // Más allá de esto el juego deja de enviar el arma a tu cliente y la cámara falla
+            double gameLimit = Math.min(Math.min(e.getServer().getPlayerList().getViewDistance(),
+                    e.getServer().getPlayerList().getSimulationDistance()),
+                    w.getType().clientTrackingRange()) * 16 - 4;
+            double distance = next.distanceTo(p.position());
+            if (range > 0 && distance > range) { end(p); continue; }
+            if (distance > gameLimit) {
+                p.displayClientMessage(Component.literal(
+                        "Límite del juego: " + (int) gameLimit + " bloques"), true);
+                end(p);
+                continue;
+            }
 
             BlockHitResult hit = w.level().clip(new ClipContext(s.pos, next,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, w));
