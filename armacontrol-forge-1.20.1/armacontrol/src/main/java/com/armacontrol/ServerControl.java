@@ -395,7 +395,7 @@ public class ServerControl {
         return powers.contains("sentry") || powers.contains("hulk") || powers.contains("superman");
     }
 
-    private static String readPowers(ServerPlayer p) {
+    static String readPowers(ServerPlayer p) {
         StringBuilder out = new StringBuilder();
         CommandSource reader = new CommandSource() {
             public void sendSystemMessage(Component message) { out.append(message.toString()); }
