@@ -8,8 +8,8 @@ public class Config {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.ConfigValue<String> SHIELD, ORE, DEEP_ORE;
     public static final ForgeConfigSpec.ConfigValue<List<? extends String>> ENTITIES;
-    public static final ForgeConfigSpec.DoubleValue SPEED, TURN, RANGE, CAMERA, SHIELD_Y, SHIELD_Z, SHIELD_SCALE;
-    public static final ForgeConfigSpec.IntValue SECONDS;
+    public static final ForgeConfigSpec.DoubleValue SPEED, TURN, RANGE, RANGE_STORM, CAMERA, SHIELD_Y, SHIELD_Z, SHIELD_SCALE;
+    public static final ForgeConfigSpec.IntValue SECONDS, SECONDS_STORM;
     public static final ForgeConfigSpec.BooleanValue DEBUG;
     public static final ForgeConfigSpec.EnumValue<ItemDisplayContext> SHIELD_VIEW;
 
@@ -25,8 +25,14 @@ public class Config {
         b.pop().push("control");
         SPEED = b.comment("Bloques por tick").defineInRange("velocidad", 1.1, 0.2, 3.0);
         TURN = b.comment("Qué tan rápido gira (1 = instantáneo)").defineInRange("giro", 0.35, 0.05, 1.0);
-        RANGE = b.defineInRange("distanciaMaxima", 64.0, 8.0, 128.0);
-        SECONDS = b.defineInRange("segundosMaximos", 12, 1, 120);
+        RANGE = b.comment("Mjolnir: distancia en bloques (0 = sin límite)")
+                .defineInRange("distanciaMaxima", 64.0, 0.0, 1000000.0);
+        SECONDS = b.comment("Mjolnir: segundos de vuelo (0 = sin límite)")
+                .defineInRange("segundosMaximos", 12, 0, 1000000);
+        RANGE_STORM = b.comment("Stormbreaker: distancia en bloques (0 = sin límite)")
+                .defineInRange("distanciaStormbreaker", 64.0, 0.0, 1000000.0);
+        SECONDS_STORM = b.comment("Stormbreaker: segundos de vuelo (0 = sin límite)")
+                .defineInRange("segundosStormbreaker", 12, 0, 1000000);
         CAMERA = b.defineInRange("distanciaCamara", 3.5, 1.0, 10.0);
         b.pop().push("escudoEspalda");
         SHIELD_VIEW = b.comment("FIXED o THIRD_PERSON_RIGHT_HAND (modelo 3D de la mano)")
