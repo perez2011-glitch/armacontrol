@@ -20,6 +20,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -56,6 +57,9 @@ public class ServerControl {
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private static final List<Entity> PENDING = new ArrayList<>();
+    private static final Map<UUID, ArmorStand> CALLS = new HashMap<>(); // martillos volando hacia su dueño
+    private static final Map<UUID, Integer> LAST_CROUCH = new HashMap<>();
+    private static final Set<UUID> CROUCHING = new HashSet<>();
     private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
     @SubscribeEvent
@@ -175,6 +179,7 @@ public class ServerControl {
         List<Entity> news = new ArrayList<>(PENDING);
         PENDING.clear();
         news.forEach(ServerControl::tryStart);
+        tickCalls(e.getServer());
         if (e.getServer().getTickCount() % 20 == 0) publishStands(e.getServer());
 
         for (UUID uuid : new ArrayList<>(SESSIONS.keySet())) {
@@ -320,10 +325,79 @@ public class ServerControl {
         }
     }
 
+    // Llamar al Mjolnir sin ser Thor: ser digno, mano vacía y agacharse dos veces seguidas
+    private static void tickCalls(MinecraftServer server) {
+        int now = server.getTickCount();
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            UUID id = p.getUUID();
+            if (!p.isShiftKeyDown()) {
+                CROUCHING.remove(id);
+            } else if (CROUCHING.add(id)) {
+                Integer last = LAST_CROUCH.put(id, now);
+                if (last != null && now - last <= 8 && !SESSIONS.containsKey(id)) call(p);
+            }
+        }
+
+        for (UUID id : new ArrayList<>(CALLS.keySet())) {
+            ArmorStand st = CALLS.get(id);
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (st.isRemoved()) { CALLS.remove(id); continue; }
+            if (p == null || !p.isAlive() || p.level() != st.level()) {
+                CALLS.remove(id);
+                STANDS.add(st); // se queda donde estaba
+                continue;
+            }
+            Vec3 way = p.position().add(0, 0.5, 0).subtract(st.position());
+            if (way.length() > 1.6) {
+                Vec3 next = st.position().add(way.normalize().scale(1.5));
+                st.setPos(next.x, next.y, next.z);
+                continue;
+            }
+            ItemStack item = st.getMainHandItem().copy();
+            CALLS.remove(id);
+            for (Entity rider : new ArrayList<>(st.getPassengers())) rider.discard();
+            st.discard();
+            if (p.getMainHandItem().isEmpty()) p.setItemInHand(InteractionHand.MAIN_HAND, item);
+            else if (!p.getInventory().add(item)) p.drop(item, false);
+        }
+    }
+
+    private static void call(ServerPlayer p) {
+        if (!p.getMainHandItem().isEmpty() || CALLS.containsKey(p.getUUID()) || !isWorthy(p)) return;
+        ArmorStand best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (ArmorStand st : STANDS) {
+            if (st.isRemoved() || st.level() != p.level() || st.getMainHandItem().isEmpty()
+                    || !st.getTags().contains("powerborne.mjolnir")) continue;
+            String owner = st.saveWithoutId(new CompoundTag())
+                    .getCompound("KubeJSPersistentData").getString("OwnerUUID");
+            // Primero los tuyos, después el más cercano
+            double score = st.distanceTo(p) + (owner.equals(p.getStringUUID()) ? 0 : 1.0E9);
+            if (score < bestScore) {
+                best = st;
+                bestScore = score;
+            }
+        }
+        if (best == null) return;
+        STANDS.remove(best);
+        CALLS.put(p.getUUID(), best);
+        best.setNoGravity(true);
+        // El martillo del cráter tiene su zona de clic aparte
+        if (best.getTags().contains("powerborne.fresh")) {
+            for (Entity extra : p.serverLevel().getEntities((Entity) null, best.getBoundingBox().inflate(1.0),
+                    x -> !(x instanceof ArmorStand) && x.getTags().contains("powerborne.fresh"))) {
+                extra.discard();
+            }
+        }
+    }
+
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent e) {
         SESSIONS.clear();
         PENDING.clear();
         STANDS.clear();
+        CALLS.clear();
+        LAST_CROUCH.clear();
+        CROUCHING.clear();
     }
 }
