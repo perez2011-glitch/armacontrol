@@ -11,6 +11,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 import net.minecraft.advancements.Advancement;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -60,6 +65,7 @@ public class ServerControl {
     private static final Map<UUID, ArmorStand> CALLS = new HashMap<>(); // martillos volando hacia su dueño
     private static final Map<UUID, Integer> LAST_CROUCH = new HashMap<>();
     private static final Set<UUID> CROUCHING = new HashSet<>();
+    private static final Set<Entity> SHIELDS = new HashSet<>(); // escudos en el aire
     private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
     @SubscribeEvent
@@ -179,6 +185,11 @@ public class ServerControl {
         List<Entity> news = new ArrayList<>(PENDING);
         PENDING.clear();
         news.forEach(ServerControl::tryStart);
+        for (Entity n : news) {
+            if (n.getTags().contains("powerborne.vibranium_shield_projectile")
+                    && !n.getTags().contains("powerborne.spinning_shield")) SHIELDS.add(n);
+        }
+        tickShields();
         tickCalls(e.getServer());
         if (e.getServer().getTickCount() % 20 == 0) publishStands(e.getServer());
 
@@ -391,12 +402,89 @@ public class ServerControl {
         }
     }
 
+    // Sentry, Hulk y Superman atrapan el escudo que les lanzan y lo parten
+    private static void tickShields() {
+        for (Entity shield : new ArrayList<>(SHIELDS)) {
+            if (shield.isRemoved() || !(shield.level() instanceof ServerLevel level)) {
+                SHIELDS.remove(shield);
+                continue;
+            }
+            CompoundTag data = shield.saveWithoutId(new CompoundTag()).getCompound("KubeJSPersistentData");
+            if (data.getInt("Returning") != 0) continue;
+            Entity owner = shield instanceof TraceableEntity t ? t.getOwner() : null;
+            if (!(owner instanceof ServerPlayer thrower)) continue;
+
+            // Tramo que acaba de recorrer y el que va a recorrer
+            Vec3 move = shield.getDeltaMovement();
+            Vec3 from = shield.position().subtract(move);
+            Vec3 to = shield.position().add(move);
+            for (ServerPlayer p : level.players()) {
+                if (p == thrower || !p.isAlive() || p.isSpectator()) continue;
+                AABB box = p.getBoundingBox().inflate(0.9);
+                if (!box.contains(shield.position()) && box.clip(from, to).isEmpty()) continue;
+                HitResult wall = level.clip(new ClipContext(shield.position(), p.getEyePosition(),
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, shield));
+                if (wall.getType() != HitResult.Type.MISS || !isStrong(p)) continue;
+                if (breakShield(shield, data, thrower, p)) {
+                    SHIELDS.remove(shield);
+                    break;
+                }
+            }
+        }
+    }
+
+    // Lee la lista de poderes con el comando de Palladium
+    private static boolean isStrong(ServerPlayer p) {
+        StringBuilder out = new StringBuilder();
+        CommandSource reader = new CommandSource() {
+            public void sendSystemMessage(Component message) { out.append(message.toString()); }
+            public boolean acceptsSuccess() { return true; }
+            public boolean acceptsFailure() { return false; }
+            public boolean shouldInformAdmins() { return false; }
+        };
+        for (String command : new String[] {"palladium superpower query @s", "superpower query @s"}) {
+            p.server.getCommands().performPrefixedCommand(
+                    p.createCommandSourceStack().withSource(reader).withPermission(2), command);
+            if (out.length() > 0) break;
+        }
+        String powers = out.toString().replace(p.getScoreboardName(), "").toLowerCase();
+        if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] poderes: " + powers));
+        return powers.contains("sentry") || powers.contains("hulk") || powers.contains("superman");
+    }
+
+    private static boolean breakShield(Entity shield, CompoundTag data, ServerPlayer thrower, ServerPlayer catcher) {
+        ItemStack item = ItemStack.of(data.getCompound("SavedShieldItem"));
+        if (item.isEmpty()) return false;
+        try {
+            // Se borra la copia que Powerborne le devolvería al lanzador, para no duplicar
+            CompoundTag mine = (CompoundTag) thrower.getClass().getMethod("kjs$getPersistentData").invoke(thrower);
+            mine.remove("ThrownShieldItem");
+            mine.remove("ActiveThrownShieldUUID");
+        } catch (ReflectiveOperationException ex) {
+            return false;
+        }
+        shield.discard();
+        // Desde el 90 % de desgaste Powerborne muestra el escudo partido
+        int broken = (int) Math.ceil(item.getMaxDamage() * 0.92);
+        if (item.isDamageableItem() || item.getMaxDamage() > 0) {
+            item.getOrCreateTag().putInt("Damage", Math.max(broken, item.getDamageValue()));
+        }
+        ServerLevel level = catcher.serverLevel();
+        level.playSound(null, catcher.blockPosition(), SoundEvents.SHIELD_BREAK, SoundSource.PLAYERS, 1.5F, 0.7F);
+        level.sendParticles(ParticleTypes.CRIT, catcher.getX(), catcher.getY() + 1.2, catcher.getZ(),
+                30, 0.4, 0.4, 0.4, 0.2);
+        if (catcher.getMainHandItem().isEmpty()) catcher.setItemInHand(InteractionHand.MAIN_HAND, item);
+        else if (!catcher.getInventory().add(item)) catcher.drop(item, false);
+        return true;
+    }
+
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent e) {
         SESSIONS.clear();
         PENDING.clear();
         STANDS.clear();
         CALLS.clear();
+        SHIELDS.clear();
         LAST_CROUCH.clear();
         CROUCHING.clear();
     }
