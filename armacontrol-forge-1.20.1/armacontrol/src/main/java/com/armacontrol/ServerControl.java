@@ -65,6 +65,7 @@ public class ServerControl {
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private static final List<Entity> PENDING = new ArrayList<>();
     private static final Set<Entity> SHIELDS = new HashSet<>(); // escudos en el aire
+    private static final Set<Entity> FLYING = new HashSet<>(); // martillos lanzados
     private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
     @SubscribeEvent
@@ -189,6 +190,11 @@ public class ServerControl {
                     && !n.getTags().contains("powerborne.spinning_shield")) SHIELDS.add(n);
         }
         tickShields();
+        for (Entity n : news) {
+            if (n.getTags().contains("powerborne.mjolnir_projectile")) FLYING.add(n);
+        }
+        FLYING.removeIf(Entity::isRemoved);
+        if (e.getServer().getTickCount() % 5 == 0) hideDoubleCall(e.getServer());
         if (e.getServer().getTickCount() % 40 == 0) {
             e.getServer().getPlayerList().getPlayers().forEach(ServerControl::updateCallPower);
         }
@@ -293,7 +299,7 @@ public class ServerControl {
             if (item.getTag() != null) entry.putString("tagSnbt", item.getTag().toString());
 
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                if (mjolnir && !isWorthy(p)) continue;
+                if (mjolnir && (!isWorthy(p) || hasThrown(p))) continue;
                 try {
                     // Datos persistentes que KubeJS guarda en el jugador
                     CompoundTag data = (CompoundTag) p.getClass().getMethod("kjs$getPersistentData").invoke(p);
@@ -341,7 +347,7 @@ public class ServerControl {
     private static void updateCallPower(ServerPlayer p) {
         String powers = readPowers(p);
         boolean has = powers.contains("llamar");
-        boolean want = isWorthy(p) && !powers.contains("thor") && !powers.contains("thunder");
+        boolean want = false; // los dignos ya no llaman al Mjolnir, solo Thor
         if (has == want) return;
         String action = want ? "add" : "remove";
         for (String root : new String[] {"palladium superpower ", "superpower "}) {
@@ -513,11 +519,38 @@ public class ServerControl {
         return list;
     }
 
+    private static boolean hasThrown(ServerPlayer p) {
+        for (Entity w : FLYING) {
+            if (!w.isRemoved() && w instanceof TraceableEntity t && t.getOwner() == p) return true;
+        }
+        return false;
+    }
+
+    // Con el martillo lanzado solo debe quedar una "Call Mjolnir": la lista del suelo se guarda aparte
+    private static void hideDoubleCall(MinecraftServer server) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            try {
+                CompoundTag data = (CompoundTag) p.getClass().getMethod("kjs$getPersistentData").invoke(p);
+                boolean thrown = hasThrown(p);
+                String from = thrown ? "MjolnirStandLocs" : "ArmaStandStash";
+                String to = thrown ? "ArmaStandStash" : "MjolnirStandLocs";
+                if (!data.contains(from)) continue;
+                CompoundTag moved = data.getCompound(to);
+                moved.merge(data.getCompound(from));
+                data.put(to, moved);
+                data.remove(from);
+            } catch (ReflectiveOperationException ex) {
+                return;
+            }
+        }
+    }
+
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent e) {
         SESSIONS.clear();
         PENDING.clear();
         STANDS.clear();
         SHIELDS.clear();
+        FLYING.clear();
     }
 }
