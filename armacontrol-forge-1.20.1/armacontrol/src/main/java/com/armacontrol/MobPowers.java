@@ -42,7 +42,6 @@ import net.minecraftforge.registries.ForgeRegistries;
 /** Mobs con poderes. Las habilidades de Powerborne son solo para jugadores, así que aquí se imitan. */
 @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
 public class MobPowers {
-    private static final double CHANCE = 0.5;
     private static final String ROLLED = "armacontrol.rolled", TEMP = "armacontrol.temp", PREFIX = "armacontrol.power.";
     private static final List<String> POWERS = List.of(
             "captain_america", "god_of_thunder", "sentry", "spiderman", "hulk", "superman");
@@ -166,7 +165,7 @@ public class MobPowers {
         for (Mob mob : NEW) {
             if (mob.isRemoved()) continue;
             mob.addTag(ROLLED);
-            if (mob.getRandom().nextDouble() < CHANCE) {
+            if (mob.getRandom().nextInt(100) < Config.MOB_CHANCE.get()) {
                 give(mob, POWERS.get(mob.getRandom().nextInt(POWERS.size())));
             }
         }

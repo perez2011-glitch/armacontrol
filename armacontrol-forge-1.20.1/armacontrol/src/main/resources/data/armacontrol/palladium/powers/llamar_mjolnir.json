@@ -1,0 +1,92 @@
+{
+  "name": "Llamar al Mjolnir",
+  "icon": "powerborne:mjolnir",
+  "gui_display_type": "list",
+  "persistent_data": true,
+  "abilities": {
+    "mjolnir_call_stand": {
+      "type": "powerborne:mjolnir_call_stand",
+      "hidden": true,
+      "title": {
+        "translate": "ability.powerborne.thor.call_mjolnir"
+      },
+      "list_index": 4,
+      "icon": {
+        "type": "palladium:texture",
+        "texture": "powerborne:textures/gui/abilities/god_of_thunder/call_mjolnir.png"
+      },
+      "conditions": {
+        "enabling": [
+          {
+            "type": "palladium:action",
+            "cooldown": 40,
+            "needs_empty_hand": true
+          }
+        ],
+        "unlocking": [
+          {
+            "type": "powerborne:has_mjolnir_weapon_stand_nearby"
+          },
+          {
+            "type": "palladium:empty_slot",
+            "slot": "mainhand"
+          },
+          {
+            "type": "palladium:not",
+            "conditions": {
+              "type": "palladium:or",
+              "conditions": [
+                {
+                  "type": "powerborne:has_persistent_data",
+                  "key": "MjolnirLongCallWait"
+                },
+                {
+                  "type": "powerborne:has_persistent_data",
+                  "key": "MjolnirCallLoadWait"
+                }
+              ]
+            }
+          },
+          {
+            "type": "powerborne:not_dampened",
+            "effect": "dampened:magic"
+          }
+        ]
+      }
+    },
+    "mjolnir_call_projectile": {
+      "type": "powerborne:mjolnir_call_projectile",
+      "hidden": true,
+      "title": {
+        "translate": "ability.powerborne.thor.call_mjolnir"
+      },
+      "list_index": 4,
+      "icon": {
+        "type": "palladium:texture",
+        "texture": "powerborne:textures/gui/abilities/god_of_thunder/call_mjolnir.png"
+      },
+      "conditions": {
+        "enabling": [
+          {
+            "type": "palladium:action",
+            "cooldown": 40,
+            "needs_empty_hand": true
+          }
+        ],
+        "unlocking": [
+          {
+            "type": "powerborne:has_mjolnir_projectile_callable"
+          },
+          {
+            "type": "palladium:empty_slot",
+            "slot": "mainhand"
+          },
+          {
+            "type": "powerborne:not_dampened",
+            "effect": "dampened:magic"
+          }
+        ]
+      }
+    }
+  }
+}

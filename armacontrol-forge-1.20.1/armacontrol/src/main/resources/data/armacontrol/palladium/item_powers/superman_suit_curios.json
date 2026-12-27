@@ -1,0 +1,7 @@
+{
+  "slot": "curios:body",
+  "item": "powerborne:superman_suit",
+  "power": [
+    "powerborne:suit_stand/superman_suit_stand"
+  ]
+}

@@ -19,6 +19,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -54,17 +58,12 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
 public class ServerControl {
-    private static final int BREAK_AFTER = 3 * 20; // ticks de vuelo antes de poder romper
-
     private static class Session {
         Entity weapon; Vec3 pos, vel; float yaw, pitch; int ticks;
     }
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private static final List<Entity> PENDING = new ArrayList<>();
-    private static final Map<UUID, ArmorStand> CALLS = new HashMap<>(); // martillos volando hacia su dueño
-    private static final Map<UUID, Integer> LAST_CROUCH = new HashMap<>();
-    private static final Set<UUID> CROUCHING = new HashSet<>();
     private static final Set<Entity> SHIELDS = new HashSet<>(); // escudos en el aire
     private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
@@ -190,7 +189,9 @@ public class ServerControl {
                     && !n.getTags().contains("powerborne.spinning_shield")) SHIELDS.add(n);
         }
         tickShields();
-        tickCalls(e.getServer());
+        if (e.getServer().getTickCount() % 40 == 0) {
+            e.getServer().getPlayerList().getPlayers().forEach(ServerControl::updateCallPower);
+        }
         if (e.getServer().getTickCount() % 20 == 0) publishStands(e.getServer());
 
         for (UUID uuid : new ArrayList<>(SESSIONS.keySet())) {
@@ -228,7 +229,7 @@ public class ServerControl {
             BlockHitResult hit = w.level().clip(new ClipContext(s.pos, next,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, w));
             // Pasados 3 segundos, rompe lo que choca y sigue volando
-            for (int i = 0; i < 3 && s.ticks >= BREAK_AFTER && hit.getType() != HitResult.Type.MISS; i++) {
+            for (int i = 0; i < 3 && s.ticks >= Config.BREAK_SECONDS.get() * 20 && hit.getType() != HitResult.Type.MISS; i++) {
                 breakArea(p, hit);
                 hit = w.level().clip(new ClipContext(s.pos, next,
                         ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, w));
@@ -336,69 +337,17 @@ public class ServerControl {
         }
     }
 
-    // Llamar al Mjolnir sin ser Thor: ser digno, mano vacía y agacharse dos veces seguidas
-    private static void tickCalls(MinecraftServer server) {
-        int now = server.getTickCount();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            UUID id = p.getUUID();
-            if (!p.isShiftKeyDown()) {
-                CROUCHING.remove(id);
-            } else if (CROUCHING.add(id)) {
-                Integer last = LAST_CROUCH.put(id, now);
-                if (last != null && now - last <= 8 && !SESSIONS.containsKey(id)) call(p);
-            }
-        }
-
-        for (UUID id : new ArrayList<>(CALLS.keySet())) {
-            ArmorStand st = CALLS.get(id);
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
-            if (st.isRemoved()) { CALLS.remove(id); continue; }
-            if (p == null || !p.isAlive() || p.level() != st.level()) {
-                CALLS.remove(id);
-                STANDS.add(st); // se queda donde estaba
-                continue;
-            }
-            Vec3 way = p.position().add(0, 0.5, 0).subtract(st.position());
-            if (way.length() > 1.6) {
-                Vec3 next = st.position().add(way.normalize().scale(1.5));
-                st.setPos(next.x, next.y, next.z);
-                continue;
-            }
-            ItemStack item = st.getMainHandItem().copy();
-            CALLS.remove(id);
-            for (Entity rider : new ArrayList<>(st.getPassengers())) rider.discard();
-            st.discard();
-            if (p.getMainHandItem().isEmpty()) p.setItemInHand(InteractionHand.MAIN_HAND, item);
-            else if (!p.getInventory().add(item)) p.drop(item, false);
-        }
-    }
-
-    private static void call(ServerPlayer p) {
-        if (!p.getMainHandItem().isEmpty() || CALLS.containsKey(p.getUUID()) || !isWorthy(p)) return;
-        ArmorStand best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (ArmorStand st : STANDS) {
-            if (st.isRemoved() || st.level() != p.level() || st.getMainHandItem().isEmpty()
-                    || !st.getTags().contains("powerborne.mjolnir")) continue;
-            String owner = st.saveWithoutId(new CompoundTag())
-                    .getCompound("KubeJSPersistentData").getString("OwnerUUID");
-            // Primero los tuyos, después el más cercano
-            double score = st.distanceTo(p) + (owner.equals(p.getStringUUID()) ? 0 : 1.0E9);
-            if (score < bestScore) {
-                best = st;
-                bestScore = score;
-            }
-        }
-        if (best == null) return;
-        STANDS.remove(best);
-        CALLS.put(p.getUUID(), best);
-        best.setNoGravity(true);
-        // El martillo del cráter tiene su zona de clic aparte
-        if (best.getTags().contains("powerborne.fresh")) {
-            for (Entity extra : p.serverLevel().getEntities((Entity) null, best.getBoundingBox().inflate(1.0),
-                    x -> !(x instanceof ArmorStand) && x.getTags().contains("powerborne.fresh"))) {
-                extra.discard();
-            }
+    // Los dignos que no son Thor reciben una página de habilidades solo para llamar al Mjolnir
+    private static void updateCallPower(ServerPlayer p) {
+        String powers = readPowers(p);
+        boolean has = powers.contains("llamar");
+        boolean want = isWorthy(p) && !powers.contains("thor") && !powers.contains("thunder");
+        if (has == want) return;
+        String action = want ? "add" : "remove";
+        for (String root : new String[] {"palladium superpower ", "superpower "}) {
+            if (p.server.getCommands().performPrefixedCommand(
+                    p.createCommandSourceStack().withPermission(2).withSuppressedOutput(),
+                    root + action + " armacontrol:llamar_mjolnir @s") > 0) return;
         }
     }
 
@@ -435,6 +384,12 @@ public class ServerControl {
 
     // Lee la lista de poderes con el comando de Palladium
     private static boolean isStrong(ServerPlayer p) {
+        String powers = readPowers(p);
+        if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] poderes: " + powers));
+        return powers.contains("sentry") || powers.contains("hulk") || powers.contains("superman");
+    }
+
+    private static String readPowers(ServerPlayer p) {
         StringBuilder out = new StringBuilder();
         CommandSource reader = new CommandSource() {
             public void sendSystemMessage(Component message) { out.append(message.toString()); }
@@ -448,8 +403,7 @@ public class ServerControl {
             if (out.length() > 0) break;
         }
         String powers = out.toString().replace(p.getScoreboardName(), "").toLowerCase();
-        if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] poderes: " + powers));
-        return powers.contains("sentry") || powers.contains("hulk") || powers.contains("superman");
+        return powers;
     }
 
     private static boolean breakShield(Entity shield, CompoundTag data, ServerPlayer thrower, ServerPlayer catcher) {
@@ -478,14 +432,87 @@ public class ServerControl {
         return true;
     }
 
+    // Un digno sin poderes de Thor lanza el Mjolnir: agachado + clic derecho
+    @SubscribeEvent
+    public static void throwWorthy(PlayerInteractEvent.RightClickItem e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || !p.isShiftKeyDown()) return;
+        ItemStack held = e.getItemStack();
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(held.getItem());
+        if (id == null || !id.toString().equals("powerborne:mjolnir")
+                || p.getCooldowns().isOnCooldown(held.getItem()) || !isWorthy(p)) return;
+        String powers = readPowers(p);
+        if (powers.contains("thor") || powers.contains("thunder")) return; // Thor usa su habilidad
+
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
+                new ResourceLocation("palladium", "custom_projectile"));
+        ServerLevel level = p.serverLevel();
+        Entity w = type == null ? null : type.create(level);
+        if (w == null) return;
+
+        CompoundTag saved = held.save(new CompoundTag()); // para devolverlo igual
+        CompoundTag backup = new CompoundTag();
+        backup.putString("id", id.toString());
+        backup.putInt("Count", 1);
+        if (held.getTag() != null) backup.putString("tagSnbt", held.getTag().toString());
+        try {
+            // Copia de seguridad que usa Powerborne si el arma se pierde
+            CompoundTag data = (CompoundTag) p.getClass().getMethod("kjs$getPersistentData").invoke(p);
+            data.put("MjolnirThrownItem", backup);
+        } catch (ReflectiveOperationException ex) {
+            return;
+        }
+
+        // Mismos datos que usa Powerborne para su proyectil
+        Vec3 motion = p.getLookAngle().scale(1.8);
+        CompoundTag nbt = new CompoundTag();
+        nbt.put("Pos", doubles(p.getX(), p.getY() + 0.8, p.getZ()));
+        nbt.put("Motion", doubles(motion.x, motion.y, motion.z));
+        nbt.putUUID("Owner", p.getUUID());
+        nbt.putFloat("Damage", 10);
+        nbt.putFloat("Gravity", 0.01F);
+        nbt.putBoolean("DieOnEntityHit", false);
+        nbt.putBoolean("DieOnBlockHit", false);
+        nbt.putFloat("Size", 0.5F);
+        nbt.putInt("Lifetime", 99999);
+        nbt.putInt("PreventShooterInteraction", 1);
+        ListTag tags = new ListTag();
+        tags.add(StringTag.valueOf("powerborne.mjolnir_projectile"));
+        nbt.put("Tags", tags);
+        CompoundTag kube = new CompoundTag();
+        kube.putInt("ReturnTicks", 0);
+        kube.putInt("ChargeTime", 20);
+        kube.putString("OwnerUUID", p.getStringUUID());
+        kube.put("SavedMjolnirItem", saved);
+        nbt.put("KubeJSPersistentData", kube);
+        CompoundTag look = new CompoundTag();
+        look.putString("Type", "renderLayer");
+        look.putString("RenderLayer", "powerborne:mjolnir_item");
+        ListTag looks = new ListTag();
+        looks.add(look);
+        nbt.put("Appearances", looks);
+        nbt.putString("CommandOnBlockHit", "data merge entity @s {KubeJSPersistentData:{ReturnTicks:1}}");
+        nbt.putString("CommandOnEntityHit", "data merge entity @s {KubeJSPersistentData:{ReturnTicks:1}}");
+        w.load(nbt);
+        if (!level.addFreshEntity(w)) return;
+
+        p.getCooldowns().addCooldown(held.getItem(), 30);
+        held.shrink(1);
+        p.swing(e.getHand(), true);
+        e.setCanceled(true);
+        e.setCancellationResult(InteractionResult.SUCCESS);
+    }
+
+    private static ListTag doubles(double... values) {
+        ListTag list = new ListTag();
+        for (double v : values) list.add(DoubleTag.valueOf(v));
+        return list;
+    }
+
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent e) {
         SESSIONS.clear();
         PENDING.clear();
         STANDS.clear();
-        CALLS.clear();
         SHIELDS.clear();
-        LAST_CROUCH.clear();
-        CROUCHING.clear();
     }
 }

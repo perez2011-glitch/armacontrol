@@ -6,6 +6,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 public class Config {
     public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.IntValue MOB_CHANCE, BREAK_SECONDS;
     public static final ForgeConfigSpec.ConfigValue<String> SHIELD, ORE, DEEP_ORE;
     public static final ForgeConfigSpec.ConfigValue<List<? extends String>> ENTITIES;
     public static final ForgeConfigSpec.DoubleValue SPEED, TURN, RANGE, RANGE_STORM, CAMERA, SHIELD_Y, SHIELD_Z, SHIELD_SCALE;
@@ -40,6 +41,10 @@ public class Config {
         SHIELD_Y = b.defineInRange("altura", 0.35, -2.0, 2.0);
         SHIELD_Z = b.defineInRange("separacion", 0.18, -2.0, 2.0);
         SHIELD_SCALE = b.defineInRange("escala", 1.0, 0.1, 4.0);
+        b.pop();
+        b.push("extras");
+        MOB_CHANCE = b.comment("Porcentaje de mobs que aparecen con poderes").defineInRange("probabilidadMobs", 50, 0, 100);
+        BREAK_SECONDS = b.comment("Segundos de vuelo antes de romper bloques").defineInRange("segundosAntesDeRomper", 3, 0, 120);
         b.pop();
         SPEC = b.build();
     }

@@ -1,0 +1,7 @@
+{
+  "slot": "curios:body",
+  "item": "powerborne:thor_suit",
+  "power": [
+    "powerborne:suit_stand/thor_suit_stand"
+  ]
+}

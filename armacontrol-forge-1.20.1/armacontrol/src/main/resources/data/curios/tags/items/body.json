@@ -1,0 +1,25 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "powerborne:thor_suit",
+      "required": false
+    },
+    {
+      "id": "powerborne:captain_america_suit",
+      "required": false
+    },
+    {
+      "id": "powerborne:superman_suit",
+      "required": false
+    },
+    {
+      "id": "powerborne:spiderman_suit",
+      "required": false
+    },
+    {
+      "id": "powerborne:sentry_suit",
+      "required": false
+    }
+  ]
+}
