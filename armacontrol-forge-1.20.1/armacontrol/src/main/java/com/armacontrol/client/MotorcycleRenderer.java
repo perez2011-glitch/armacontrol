@@ -35,6 +35,9 @@ public class MotorcycleRenderer extends EntityRenderer<Motorcycle> {
         public static void renderers(EntityRenderersEvent.RegisterRenderers e) {
             e.registerEntityRenderer(Vehicles.CAP_BIKE.get(), MotorcycleRenderer::new);
             e.registerEntityRenderer(Vehicles.CHOPPER.get(), MotorcycleRenderer::new);
+            e.registerEntityRenderer(Vehicles.CAR.get(), MotorcycleRenderer::new);
+            e.registerEntityRenderer(Vehicles.TRUENO.get(), MotorcycleRenderer::new);
+            e.registerEntityRenderer(Vehicles.RUTERA.get(), MotorcycleRenderer::new);
         }
     }
 
@@ -55,7 +58,10 @@ public class MotorcycleRenderer extends EntityRenderer<Motorcycle> {
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(partial, bike.yRotO, bike.getYRot())));
         float spin = bike.walkAnimation.position(partial) * 90;
-        if (bike.getType() == Vehicles.CHOPPER.get()) chopper(pose, out, light, spin);
+        if (bike.getType() == Vehicles.CAR.get()) car(pose, out, light, spin);
+        else if (bike.getType() == Vehicles.CHOPPER.get()) chopper(pose, out, light, spin);
+        else if (bike.getType() == Vehicles.TRUENO.get()) thunder(pose, out, light, spin);
+        else if (bike.getType() == Vehicles.RUTERA.get()) touring(pose, out, light, spin);
         else military(pose, out, light, spin);
         pose.popPose();
         super.render(bike, yaw, partial, pose, buffers, light);
@@ -130,6 +136,81 @@ public class MotorcycleRenderer extends EntityRenderer<Motorcycle> {
         box(p, o, l, -2, 17, 8.5F, 2, 21, 12, CHROME);
         box(p, o, l, -1.4F, 17.6F, 12, 1.4F, 20.4F, 12.5F, LIGHT);
         box(p, o, l, -1.5F, 14.5F, -18.2F, 1.5F, 16, -17, RED);
+    }
+
+    // Diseño propio: deportiva azul y amarilla, baja y ancha
+    private void thunder(PoseStack p, VertexConsumer o, int l, float spin) {
+        int blue = 0x1F3F8F, yellow = 0xF2C12E;
+        wheel(p, o, l, 6, 14, 6, 3.5F, spin);
+        wheel(p, o, l, 6, -13, 6, 5.5F, spin);
+        box(p, o, l, -3.5F, 4, -5, 3.5F, 10, 8, STEEL);      // motor
+        box(p, o, l, -4, 3, -3, 4, 6, 10, blue);             // quilla
+        box(p, o, l, -3.5F, 10, -1, 3.5F, 15, 10, blue);     // tanque
+        box(p, o, l, -0.8F, 15, -1, 0.8F, 15.4F, 10, yellow);
+        box(p, o, l, -2.5F, 10, -10, 2.5F, 12, -1, BLACK);   // asiento
+        box(p, o, l, -2, 12, -17, 2, 15, -10, blue);         // colín
+        box(p, o, l, -4, 11, 9, 4, 18, 15, blue);            // carenado
+        box(p, o, l, -2.5F, 14, 15, 2.5F, 16, 15.6F, LIGHT);
+        box(p, o, l, -6.5F, 16, 8, 6.5F, 17.2F, 9.2F, BLACK); // manillar bajo
+        for (int side : new int[] {-1, 1}) {
+            box(p, o, l, side * 2.2F, 6, 13, side * 3.2F, 14, 14.5F, CHROME);
+            box(p, o, l, side * 3.5F, 5, -16, side * 5, 7, -5, CHROME);
+            box(p, o, l, side * 4.1F, 8, 1, side * 4.3F, 9, 9, yellow);
+        }
+        box(p, o, l, -1.5F, 13, -17.6F, 1.5F, 14, -17, RED);
+    }
+
+    // Diseño propio: moto de viaje crema y vino, con parabrisas y baúl
+    private void touring(PoseStack p, VertexConsumer o, int l, float spin) {
+        int cream = 0xE8DDBB, wine = 0x6E1F2E, glass = 0x9FC4D6;
+        wheel(p, o, l, 6, 14, 6, 4, spin);
+        wheel(p, o, l, 6, -12, 6, 4, spin);
+        box(p, o, l, -3.5F, 4, -5, 3.5F, 9, 6, CHROME);      // motor
+        box(p, o, l, -3.5F, 9, -1, 3.5F, 14, 9, wine);       // tanque
+        box(p, o, l, -3, 9, -10, 3, 11.5F, -1, LEATHER);     // asiento
+        box(p, o, l, -3.5F, 12, -18, 3.5F, 14, -9, cream);
+        box(p, o, l, -4.5F, 14, -19, 4.5F, 20, -11, wine);   // baúl
+        box(p, o, l, -3, 12, 10, 3, 14, 18, cream);          // guardabarros
+        box(p, o, l, -5, 13, 10, 5, 19, 13, cream);          // frontal
+        box(p, o, l, -4, 19, 11, 4, 26, 11.5F, glass);       // parabrisas
+        box(p, o, l, -2, 15, 13, 2, 18, 13.6F, LIGHT);
+        box(p, o, l, -8, 17.5F, 8, 8, 18.7F, 9.2F, CHROME);
+        for (int side : new int[] {-1, 1}) {
+            box(p, o, l, side * 2.3F, 6, 13, side * 3.3F, 13, 15, CHROME);
+            box(p, o, l, side * 3, 5, -17, side * 6.5F, 12, -8, cream); // maletas
+            box(p, o, l, side * 3.5F, 3, -16, side * 4.5F, 4.5F, -2, STEEL);
+        }
+        box(p, o, l, -1.5F, 15, -19.6F, 1.5F, 16.5F, -19, RED);
+    }
+
+    // Auto deportivo de los años 60, diseño propio
+    private void car(PoseStack p, VertexConsumer o, int l, float spin) {
+        int paint = 0x8E1C22, dark = 0x641217, glass = 0x8FB8C8;
+        for (int side : new int[] {-1, 1}) {
+            p.pushPose();
+            p.translate(side * 14 / 16.0, 0, 0);
+            wheel(p, o, l, 6.5F, 19, 6.5F, 4, spin);
+            wheel(p, o, l, 6.5F, -18, 6.5F, 4, spin);
+            p.popPose();
+            box(p, o, l, side * 12, 6, -12, side * 15.5F, 15, 12, paint);   // puertas
+            box(p, o, l, side * 15.5F, 11, -28, side * 16, 12, 30, CHROME); // moldura
+            box(p, o, l, side * 11, 14, 6, side * 12.5F, 26, 7.5F, dark);   // pilares
+            box(p, o, l, side * 11, 14, -12, side * 12.5F, 26, -8, dark);
+        }
+        box(p, o, l, -12, 4, -28, 12, 7, 30, BLACK);            // piso
+        box(p, o, l, -15, 9, 11, 15, 15, 31, paint);            // capó largo
+        box(p, o, l, -5, 15, 16, 5, 17, 25, dark);              // toma de aire
+        box(p, o, l, -15, 9, -30, 15, 15, -11, paint);          // cola
+        box(p, o, l, -12.5F, 15, -20, 12.5F, 19, -12, paint);   // caída del techo
+        box(p, o, l, -12.5F, 26, -12, 12.5F, 28, 7.5F, paint);  // techo
+        box(p, o, l, -11, 15, 10, 11, 18, 11, glass);           // parabrisas bajo
+        box(p, o, l, -16, 6, 30, 16, 9, 33, CHROME);            // parachoques
+        box(p, o, l, -16, 6, -32, 16, 9, -29, CHROME);
+        box(p, o, l, -9, 10, 31, 9, 13.5F, 31.3F, STEEL);       // rejilla
+        for (int side : new int[] {-1, 1}) {
+            box(p, o, l, side * 10, 10, 31, side * 13.5F, 13.5F, 31.5F, LIGHT);
+            box(p, o, l, side * 8, 10, -30.5F, side * 14, 13, -30, RED);
+        }
     }
 
     // Rueda: dos cuadrados girados 45° forman un octágono; el centro muestra los radios

@@ -14,6 +14,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /** Un Mob sin inteligencia: solo se mueve cuando un jugador lo conduce. */
 public class Motorcycle extends Mob {
@@ -36,14 +37,15 @@ public class Motorcycle extends Mob {
     }
 
     private ItemStack asItem() {
-        return new ItemStack(getType() == Vehicles.CHOPPER.get()
-                ? Vehicles.CHOPPER_ITEM.get() : Vehicles.CAP_BIKE_ITEM.get());
+        // El objeto y la entidad comparten el mismo nombre
+        return new ItemStack(ForgeRegistries.ITEMS.getValue(ForgeRegistries.ENTITY_TYPES.getKey(getType())));
     }
 
     // Clic derecho: subirse. Agachado: guardarla
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (isVehicle()) return InteractionResult.PASS;
+        // El auto admite un copiloto; guardarlo solo si está vacío
+        if (!canAddPassenger(player) || (isVehicle() && player.isSecondaryUseActive())) return InteractionResult.PASS;
         if (!level().isClientSide) {
             if (player.isSecondaryUseActive()) {
                 if (!player.getInventory().add(asItem())) spawnAtLocation(asItem());
@@ -76,9 +78,31 @@ public class Motorcycle extends Mob {
         return (float) getAttributeValue(Attributes.MOVEMENT_SPEED);
     }
 
+    private boolean isCar() {
+        return getType() == Vehicles.CAR.get();
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        return getPassengers().size() < (isCar() ? 2 : 1);
+    }
+
     @Override
     public double getPassengersRidingOffset() {
-        return 0.5;
+        return isCar() ? 0.25 : 0.5;
+    }
+
+    // En el auto: conductor a la izquierda y copiloto a la derecha
+    @Override
+    protected void positionRider(Entity passenger, Entity.MoveFunction move) {
+        if (!isCar()) {
+            super.positionRider(passenger, move);
+            return;
+        }
+        double side = getPassengers().indexOf(passenger) == 0 ? 0.42 : -0.42;
+        Vec3 offset = new Vec3(side, 0, -0.2).yRot(-getYRot() * ((float) Math.PI / 180F));
+        move.accept(passenger, getX() + offset.x,
+                getY() + getPassengersRidingOffset() + passenger.getMyRidingOffset(), getZ() + offset.z);
     }
 
     @Override
