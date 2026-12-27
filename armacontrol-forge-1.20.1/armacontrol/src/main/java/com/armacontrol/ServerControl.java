@@ -383,7 +383,7 @@ public class ServerControl {
     }
 
     // Lee la lista de poderes con el comando de Palladium
-    private static boolean isStrong(ServerPlayer p) {
+    static boolean isStrong(ServerPlayer p) {
         String powers = readPowers(p);
         if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] poderes: " + powers));
         return powers.contains("sentry") || powers.contains("hulk") || powers.contains("superman");
@@ -418,6 +418,12 @@ public class ServerControl {
             return false;
         }
         shield.discard();
+        giveBroken(catcher, item);
+        return true;
+    }
+
+    // Entrega el escudo partido a quien lo atrapó
+    static void giveBroken(ServerPlayer catcher, ItemStack item) {
         // Desde el 90 % de desgaste Powerborne muestra el escudo partido
         int broken = (int) Math.ceil(item.getMaxDamage() * 0.92);
         if (item.isDamageableItem() || item.getMaxDamage() > 0) {
@@ -429,7 +435,6 @@ public class ServerControl {
                 30, 0.4, 0.4, 0.4, 0.2);
         if (catcher.getMainHandItem().isEmpty()) catcher.setItemInHand(InteractionHand.MAIN_HAND, item);
         else if (!catcher.getInventory().add(item)) catcher.drop(item, false);
-        return true;
     }
 
     // Un digno sin poderes de Thor lanza el Mjolnir: agachado + clic derecho

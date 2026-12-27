@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,7 +30,11 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -37,6 +43,7 @@ import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.registries.ForgeRegistries;
 
 /** Mobs con poderes. Las habilidades de Powerborne son solo para jugadores, así que aquí se imitan. */
@@ -47,7 +54,9 @@ public class MobPowers {
             "captain_america", "god_of_thunder", "sentry", "spiderman", "hulk", "superman");
 
     private static class Throw {
-        ItemEntity item; ItemStack weapon; int ticks; boolean back;
+        Entity item; ItemStack weapon; int ticks, bounces; boolean back, shield;
+        LivingEntity aim; // a quién va ahora
+        final Set<LivingEntity> hit = new HashSet<>();
     }
 
     private static final Set<Mob> ACTIVE = new HashSet<>();
@@ -253,17 +262,55 @@ public class MobPowers {
         e.hasImpulse = true;
     }
 
-    // El arma sale volando como objeto con su modelo 3D y vuelve a la mano
+    // El mismo proyectil, modelo y estelas que usa Powerborne, pero movido por este mod
+    private static Entity shieldProjectile(ServerLevel level, Mob mob, ItemStack weapon) {
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
+                new ResourceLocation("palladium", "custom_projectile"));
+        Entity e = type == null ? null : type.create(level);
+        if (e == null) return null;
+        e.setPos(mob.getX(), mob.getEyeY() - 0.2, mob.getZ());
+
+        ListTag looks = new ListTag();
+        CompoundTag model = new CompoundTag();
+        model.putString("Type", "item");
+        model.put("Item", weapon.save(new CompoundTag()));
+        looks.add(model);
+        for (String name : new String[] {"powerborne:shield_trail", "powerborne:shield_trail2"}) {
+            CompoundTag trail = new CompoundTag();
+            trail.putString("Type", "trail");
+            trail.putString("Trail", name);
+            looks.add(trail);
+        }
+        CompoundTag nbt = e.saveWithoutId(new CompoundTag());
+        nbt.put("Appearances", looks);
+        nbt.putFloat("Damage", 0);
+        nbt.putFloat("Gravity", 0);
+        nbt.putFloat("Size", -0.3F);
+        nbt.putInt("Lifetime", 99999);
+        nbt.putBoolean("DieOnEntityHit", false);
+        nbt.putBoolean("DieOnBlockHit", false);
+        nbt.putInt("PreventShooterInteraction", 1);
+        e.load(nbt);
+        if (e instanceof Projectile projectile) projectile.setOwner(mob);
+        return e;
+    }
+
     private static void throwWeapon(ServerLevel level, Mob mob) {
         ItemStack weapon = mob.getMainHandItem();
-        if (weapon.isEmpty() || THROWS.containsKey(mob)) return;
+        if (weapon.isEmpty() || mob.getTarget() == null || THROWS.containsKey(mob)) return;
         Throw t = new Throw();
         t.weapon = weapon.copy();
-        t.item = new ItemEntity(level, mob.getX(), mob.getEyeY() - 0.4, mob.getZ(), weapon.copy(), 0, 0, 0);
-        t.item.setNeverPickUp();
-        t.item.setUnlimitedLifetime();
+        t.aim = mob.getTarget();
+        t.shield = "captain_america".equals(power(mob));
+        if (t.shield) t.item = shieldProjectile(level, mob, weapon);
+        if (t.item == null) { // el hacha sale como objeto
+            ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getEyeY() - 0.4, mob.getZ(), weapon.copy(), 0, 0, 0);
+            drop.setNeverPickUp();
+            drop.setUnlimitedLifetime();
+            drop.noPhysics = true;
+            t.item = drop;
+        }
         t.item.setNoGravity(true);
-        t.item.noPhysics = true;
         t.item.addTag(TEMP);
         level.addFreshEntity(t.item);
         mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
@@ -276,31 +323,78 @@ public class MobPowers {
         if (!mob.isRemoved()) equip(mob, EquipmentSlot.MAINHAND, t.weapon);
     }
 
+    // Sentry, Hulk y Superman atrapan el escudo del mob y lo parten: el mob se queda sin él
+    private static boolean caught(Throw t, Vec3 from, Vec3 to) {
+        if (!(t.item.level() instanceof ServerLevel level)) return false;
+        for (ServerPlayer p : level.players()) {
+            if (!p.isAlive() || p.isSpectator()) continue;
+            AABB box = p.getBoundingBox().inflate(0.9);
+            if (!box.contains(to) && box.clip(from, to).isEmpty()) continue;
+            if (!ServerControl.isStrong(p)) continue;
+            t.item.discard();
+            ServerControl.giveBroken(p, t.weapon);
+            return true;
+        }
+        return false;
+    }
+
+    // Rebota hacia otro jugador cercano
+    private static LivingEntity nextAim(Throw t) {
+        if (!t.shield || t.bounces >= 2) return null;
+        for (ServerPlayer p : ((ServerLevel) t.item.level()).players()) {
+            if (p.isAlive() && !p.isSpectator() && !p.isCreative() && !t.hit.contains(p)
+                    && p.distanceToSqr(t.item) < 100) return p;
+        }
+        return null;
+    }
+
     private static void tickThrows() {
         for (Mob mob : new ArrayList<>(THROWS.keySet())) {
             Throw t = THROWS.get(mob);
-            LivingEntity target = mob.getTarget();
-            if (target == null || ++t.ticks > 20) t.back = true;
-            if (!mob.isAlive() || t.item.isRemoved() || t.ticks > 80) {
+            if (!t.aim.isAlive() || t.aim.level() != t.item.level() || ++t.ticks > 30) t.back = true;
+            if (!mob.isAlive() || mob.level() != t.item.level() || t.item.isRemoved() || t.ticks > 80) {
                 finish(mob, t);
                 THROWS.remove(mob);
                 continue;
             }
-            Vec3 goal = t.back ? mob.getEyePosition() : target.getEyePosition();
-            Vec3 way = goal.subtract(t.item.position());
-            if (way.length() < 1.4) {
-                if (t.back) {
-                    finish(mob, t);
+            Vec3 at = t.item.position();
+            Vec3 goal = t.back ? mob.getEyePosition() : t.aim.getEyePosition().add(0, -0.4, 0);
+            Vec3 way = goal.subtract(at);
+            if (t.back && way.length() < 1.4) {
+                finish(mob, t);
+                THROWS.remove(mob);
+                continue;
+            }
+            Vec3 next = at.add(way.normalize().scale(Math.min(1.4, way.length())));
+            if (t.shield && !t.back) {
+                if (caught(t, at, next)) {
                     THROWS.remove(mob);
                     continue;
                 }
-                target.hurt(mob.damageSources().mobAttack(mob), 8.0F);
-                t.back = true;
+                if (t.item.level().clip(new ClipContext(at, next, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, t.item)).getType() != HitResult.Type.MISS) {
+                    t.back = true; // chocó con una pared
+                    t.item.playSound(SoundEvents.SHIELD_BLOCK, 1.0F, 1.2F);
+                    continue;
+                }
             }
-            Vec3 next = t.item.position().add(way.normalize().scale(Math.min(1.2, way.length())));
+            if (!t.back && goal.distanceTo(next) < 1.2) {
+                t.aim.hurt(mob.damageSources().mobAttack(mob), 8.0F);
+                t.item.playSound(SoundEvents.SHIELD_BLOCK, 1.0F, 1.0F);
+                t.hit.add(t.aim);
+                LivingEntity other = nextAim(t);
+                if (other == null) t.back = true;
+                else {
+                    t.aim = other;
+                    t.bounces++;
+                }
+            }
             t.item.setPos(next.x, next.y, next.z);
-            t.item.setDeltaMovement(Vec3.ZERO);
+            t.item.setDeltaMovement(next.subtract(at));
             t.item.hasImpulse = true;
+            Entity flying = t.item;
+            Network.CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> flying),
+                    new Network.Pos(flying.getId(), next.x, next.y, next.z));
         }
     }
 
