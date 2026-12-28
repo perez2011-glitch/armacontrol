@@ -6,7 +6,10 @@ import java.io.BufferedReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -32,6 +35,49 @@ public class GhostRider {
             SHIFT_UP = "armacontrol.shiftup";
     private static final String FORM = "FSang.SoV.Form", BIKE = "FSang.SoV.Bike";
     private static final String UNLOCKED = "armacontrol.unlocked";
+    private static final String SUITED = "armacontrol.suited", MARK = "armacontrolSuit", OLD = "armacontrolArmor";
+    private static final EquipmentSlot[] SLOTS = {EquipmentSlot.CHEST};
+    private static final String[] PIECES = {"chestplate"};
+
+    // Pone el traje del addon y guarda lo que llevabas
+    private static void suitUp(ServerPlayer p) {
+        CompoundTag old = new CompoundTag();
+        for (int i = 0; i < SLOTS.length; i++) {
+            ResourceLocation id = new ResourceLocation("fsang", "ghost_rider_robbie_" + PIECES[i]);
+            if (!ForgeRegistries.ITEMS.containsKey(id)) return;
+            ItemStack piece = new ItemStack(ForgeRegistries.ITEMS.getValue(id));
+            piece.getOrCreateTag().putBoolean(MARK, true);
+            old.put(SLOTS[i].getName(), p.getItemBySlot(SLOTS[i]).save(new CompoundTag()));
+            p.setItemSlot(SLOTS[i], piece);
+        }
+        var root = p.getPersistentData();
+        var saved = root.getCompound(Player.PERSISTED_NBT_TAG);
+        saved.put(OLD, old);
+        root.put(Player.PERSISTED_NBT_TAG, saved);
+        p.addTag(SUITED);
+    }
+
+    // Quita el traje y devuelve tu armadura
+    private static void suitDown(ServerPlayer p) {
+        if (!p.getTags().contains(SUITED)) return;
+        var saved = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        CompoundTag old = saved.getCompound(OLD);
+        for (EquipmentSlot slot : SLOTS) {
+            ItemStack before = ItemStack.of(old.getCompound(slot.getName()));
+            ItemStack now = p.getItemBySlot(slot);
+            if (now.hasTag() && now.getTag().getBoolean(MARK)) p.setItemSlot(slot, before);
+            else if (!before.isEmpty() && !p.getInventory().add(before)) p.drop(before, false);
+        }
+        // Borra piezas del traje que se hayan movido al inventario
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack stack = p.getInventory().getItem(i);
+            if (stack.hasTag() && stack.getTag().getBoolean(MARK)) {
+                p.getInventory().setItem(i, ItemStack.EMPTY);
+            }
+        }
+        saved.remove(OLD);
+        p.removeTag(SUITED);
+    }
     private static final ResourceLocation CHOPPER = new ResourceLocation("armacontrol", "chopper");
 
     private static boolean hasPower(ServerPlayer p) {
@@ -80,8 +126,9 @@ public class GhostRider {
     // 5 aldeanos en el Nether dan el poder
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void death(LivingDeathEvent e) {
-        if (e.getEntity() instanceof ServerPlayer dead && dead.getTags().contains(RIDING)) {
-            end(dead);
+        if (e.getEntity() instanceof ServerPlayer dead) {
+            if (dead.getTags().contains(RIDING)) end(dead);
+            suitDown(dead); // para que caiga tu armadura y no el traje
             return;
         }
         if (!(e.getEntity() instanceof Villager) || e.getEntity().level().dimension() != Level.NETHER
@@ -106,6 +153,12 @@ public class GhostRider {
     @SubscribeEvent
     public static void tick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || !(e.player instanceof ServerPlayer p) || !p.isAlive()) return;
+
+        // El traje sigue a la transformación
+        if (p.tickCount % 5 == 0) {
+            if (!p.getTags().contains(FORM)) suitDown(p);
+            else if (!p.getTags().contains(SUITED)) suitUp(p);
+        }
 
         if (p.tickCount % 200 == 100) {
             boolean has = hasPower(p);

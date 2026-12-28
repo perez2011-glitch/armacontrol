@@ -1,0 +1,61 @@
+{
+ "name": "Furia digna",
+ "icon": "powerborne:mjolnir",
+ "abilities": {
+  "efectos": {
+   "type": "palladium:render_layer",
+   "hidden": true,
+   "render_layer": "powerborne:god_mode_effects"
+  },
+  "sonido": {
+   "type": "palladium:play_sound",
+   "hidden": true,
+   "sound": "powerborne:lightning_sparks_loop",
+   "volume": 0.2,
+   "looping": true,
+   "play_self": true,
+   "play_others": false
+  },
+  "dano": {
+   "type": "palladium:attribute_modifier",
+   "hidden": true,
+   "attribute": "minecraft:generic.attack_damage",
+   "amount": 3,
+   "uuid": "5b0c7a10-1111-4a7e-9a10-000000000001"
+  },
+  "velocidad": {
+   "type": "palladium:attribute_modifier",
+   "hidden": true,
+   "attribute": "minecraft:generic.movement_speed",
+   "amount": 0.05,
+   "uuid": "5b0c7a10-1111-4a7e-9a10-000000000002"
+  },
+  "salto": {
+   "type": "palladium:attribute_modifier",
+   "hidden": true,
+   "attribute": "palladium:jump_power",
+   "amount": 0.8,
+   "uuid": "5b0c7a10-1111-4a7e-9a10-000000000003"
+  },
+  "empuje": {
+   "type": "palladium:attribute_modifier",
+   "hidden": true,
+   "attribute": "minecraft:generic.attack_knockback",
+   "amount": 1.5,
+   "uuid": "5b0c7a10-1111-4a7e-9a10-000000000004"
+  },
+  "curacion": {
+   "type": "palladium:healing",
+   "hidden": true,
+   "frequency": 100,
+   "amount": 2
+  },
+  "inmunidad": {
+   "type": "palladium:damage_immunity",
+   "hidden": true,
+   "damage_sources": [
+    "powerborne:thor_god_mode_immune_to"
+   ]
+  }
+ }
+}

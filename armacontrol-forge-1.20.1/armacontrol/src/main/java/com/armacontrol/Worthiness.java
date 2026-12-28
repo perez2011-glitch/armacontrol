@@ -1,229 +1,81 @@
 package com.armacontrol;
 
-import java.lang.reflect.Method;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** Perder y recuperar la dignidad. Solo para quien tiene los poderes de Thor. */
+/** Perder y recuperar la dignidad. Solo afecta a quien tiene los poderes de Thor. */
 @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
 public class Worthiness {
-    private static final int VILLAGERS_TO_FALL = 50, ILLAGERS_FOR_MIRACLE = 5, FALL_TICKS = 15;
-    private static final String VILLAGERS = "villagers", ILLAGERS = "illagers", UNWORTHY = "unworthy";
+    private static final int VILLAGER_LIMIT = 50, PILLAGERS_NEEDED = 5;
 
-    private static class Miracle {
-        ArmorStand hammer; int ticks;
+    private static class Fall {
+        ItemEntity display; ItemStack item; int ticks;
     }
 
-    private static final Map<UUID, Miracle> MIRACLES = new HashMap<>();
+    private static final Map<UUID, Fall> FALLS = new HashMap<>();
 
-    // Datos que sobreviven a la muerte del jugador
+    // Datos del jugador que se conservan al morir
     private static CompoundTag data(ServerPlayer p) {
-        CompoundTag persisted = p.getPersistentData().getCompound("PlayerPersisted");
-        p.getPersistentData().put("PlayerPersisted", persisted);
-        CompoundTag mine = persisted.getCompound(ArmaControl.MODID);
-        persisted.put(ArmaControl.MODID, mine);
-        return mine;
+        CompoundTag root = p.getPersistentData();
+        CompoundTag saved = root.getCompound(Player.PERSISTED_NBT_TAG);
+        root.put(Player.PERSISTED_NBT_TAG, saved);
+        return saved;
     }
 
     private static boolean isThor(ServerPlayer p) {
         String powers = ServerControl.readPowers(p);
-        return powers.contains("thor") || powers.contains("thunder");
+        return powers.contains("thunder") || powers.contains("thor");
     }
 
-    private static Advancement find(ServerPlayer p, String namespace, String path) {
-        return p.server.getAdvancements().getAdvancement(new ResourceLocation(namespace, path));
+    private static Advancement advancement(ServerPlayer p, String id) {
+        return p.server.getAdvancements().getAdvancement(new ResourceLocation(id));
     }
 
-    private static boolean done(ServerPlayer p, Advancement a) {
+    private static boolean has(ServerPlayer p, String id) {
+        Advancement a = advancement(p, id);
         return a != null && p.getAdvancements().getOrStartProgress(a).isDone();
     }
 
-    private static void set(ServerPlayer p, String namespace, String path, boolean give) {
-        Advancement a = find(p, namespace, path);
+    private static void set(ServerPlayer p, String id, boolean done) {
+        Advancement a = advancement(p, id);
         if (a == null) return;
         AdvancementProgress progress = p.getAdvancements().getOrStartProgress(a);
-        List<String> criteria = new ArrayList<>();
-        (give ? progress.getRemainingCriteria() : progress.getCompletedCriteria()).forEach(criteria::add);
+        java.util.List<String> criteria = new java.util.ArrayList<>();
+        (done ? progress.getRemainingCriteria() : progress.getCompletedCriteria()).forEach(criteria::add);
         for (String c : criteria) {
-            if (give) p.getAdvancements().award(a, c);
+            if (done) p.getAdvancements().award(a, c);
             else p.getAdvancements().revoke(a, c);
         }
-    }
-
-    @SubscribeEvent
-    public static void death(LivingDeathEvent e) {
-        if (!(e.getSource().getEntity() instanceof ServerPlayer p)) return;
-        if (e.getEntity() instanceof Villager) {
-            if (!done(p, find(p, "powerborne", "worthiness/worthy")) || !isThor(p)) return;
-            int count = data(p).getInt(VILLAGERS) + 1;
-            data(p).putInt(VILLAGERS, count);
-            if (count >= VILLAGERS_TO_FALL) fall(p);
-        } else if (e.getEntity() instanceof AbstractIllager && data(p).getBoolean(UNWORTHY)) {
-            data(p).putInt(ILLAGERS, data(p).getInt(ILLAGERS) + 1);
-        }
-    }
-
-    private static void fall(ServerPlayer p) {
-        data(p).putBoolean(UNWORTHY, true);
-        data(p).putInt(VILLAGERS, 0);
-        data(p).putInt(ILLAGERS, 0);
-        // Se recuerda qué logros tenía para devolvérselos al redimirse
-        data(p).putBoolean("hadHero", done(p, find(p, "powerborne", "worthiness/hero_of_the_village")));
-        data(p).putBoolean("hadKiller", done(p, find(p, "powerborne", "worthiness/hostile_killer")));
-        set(p, "powerborne", "worthiness/worthy", false);
-        // Sin esto Powerborne te devolvería la dignidad a los 2 segundos
-        set(p, "powerborne", "worthiness/hero_of_the_village", false);
-        set(p, "powerborne", "worthiness/hostile_killer", false);
-        set(p, ArmaControl.MODID, "the_most_worthy", false);
-        set(p, ArmaControl.MODID, "unworthy", false);
-        set(p, ArmaControl.MODID, "unworthy", true);
-        p.sendSystemMessage(Component.literal("Ya no eres digno."));
-    }
-
-    private static void restore(ServerPlayer p) {
-        data(p).putBoolean(UNWORTHY, false);
-        data(p).putInt(ILLAGERS, 0);
-        data(p).putInt(VILLAGERS, 0);
-        set(p, "powerborne", "worthiness/worthy", true);
-        if (data(p).getBoolean("hadHero")) set(p, "powerborne", "worthiness/hero_of_the_village", true);
-        if (data(p).getBoolean("hadKiller")) set(p, "powerborne", "worthiness/hostile_killer", true);
-        set(p, ArmaControl.MODID, "the_most_worthy", true);
-    }
-
-    @SubscribeEvent
-    public static void attack(LivingAttackEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p && MIRACLES.containsKey(p.getUUID())
-                && !e.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) e.setCanceled(true);
-    }
-
-    // A punto de morir después de luchar contra illagers: el Mjolnir cae sobre ti
-    @SubscribeEvent
-    public static void damage(LivingDamageEvent e) {
-        if (!(e.getEntity() instanceof ServerPlayer p) || MIRACLES.containsKey(p.getUUID())) return;
-        if (e.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
-        if (!data(p).getBoolean(UNWORTHY) || data(p).getInt(ILLAGERS) < ILLAGERS_FOR_MIRACLE) return;
-        if (p.getHealth() - e.getAmount() > 4 || !isThor(p)) return;
-
-        ArmorStand nearest = null;
-        for (ArmorStand st : ServerControl.STANDS) {
-            if (st.isRemoved() || st.level() != p.level() || !st.getTags().contains("powerborne.mjolnir")
-                    || st.getTags().contains("powerborne.fresh") || st.getMainHandItem().isEmpty()) continue;
-            if (nearest == null || st.distanceToSqr(p) < nearest.distanceToSqr(p)) nearest = st;
-        }
-        if (nearest == null) return;
-        ServerControl.STANDS.remove(nearest);
-        Miracle m = new Miracle();
-        m.hammer = nearest;
-        MIRACLES.put(p.getUUID(), m);
-        nearest.setNoGravity(true);
-        e.setCanceled(true);
-    }
-
-    @SubscribeEvent
-    public static void tick(TickEvent.ServerTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
-        MinecraftServer server = e.getServer();
-        for (UUID id : new ArrayList<>(MIRACLES.keySet())) {
-            Miracle m = MIRACLES.get(id);
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
-            if (p == null || !p.isAlive() || m.hammer.isRemoved() || p.level() != m.hammer.level()) {
-                MIRACLES.remove(id);
-                if (!m.hammer.isRemoved()) ServerControl.STANDS.add(m.hammer);
-                continue;
-            }
-            double height = 24.0 * (FALL_TICKS - ++m.ticks) / FALL_TICKS;
-            m.hammer.setPos(p.getX(), p.getY() + Math.max(0, height), p.getZ());
-            p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK, m.hammer.getX(), m.hammer.getY(),
-                    m.hammer.getZ(), 12, 0.3, 0.5, 0.3, 0.1);
-            if (m.ticks >= FALL_TICKS) {
-                MIRACLES.remove(id);
-                arrive(p, m.hammer);
-            }
-        }
-
-        if (server.getTickCount() % 20 != 0) return;
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            if (!data(p).getBoolean(UNWORTHY)) continue;
-            // Solo un acto de valentía devuelve la dignidad: el milagro o ganar una raid
-            if (p.hasEffect(MobEffects.HERO_OF_THE_VILLAGE) && isThor(p)) {
-                restore(p);
-            } else if (done(p, find(p, "powerborne", "worthiness/worthy"))) {
-                set(p, "powerborne", "worthiness/worthy", false);
-                set(p, "powerborne", "worthiness/hero_of_the_village", false);
-            }
-        }
-    }
-
-    private static void arrive(ServerPlayer p, ArmorStand hammer) {
-        ServerLevel level = p.serverLevel();
-        restore(p); // primero la dignidad, para que no lo suelte
-        ItemStack item = hammer.getMainHandItem().copy();
-        for (Entity rider : new ArrayList<>(hammer.getPassengers())) rider.discard();
-        hammer.discard();
-
-        ItemStack held = p.getMainHandItem().copy();
-        p.setItemInHand(InteractionHand.MAIN_HAND, item);
-        if (!held.isEmpty() && !p.getInventory().add(held)) p.drop(held, false);
-
-        LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level);
-        if (bolt != null) {
-            bolt.moveTo(p.position());
-            bolt.setVisualOnly(true);
-            level.addFreshEntity(bolt);
-        }
-        level.sendParticles(ParticleTypes.EXPLOSION, p.getX(), p.getY() + 0.5, p.getZ(), 12, 3, 0.3, 3, 0);
-        level.playSound(null, p.blockPosition(), SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 3.0F, 0.8F);
-        for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(9))) {
-            if (other == p || other instanceof ArmorStand) continue;
-            other.knockback(3.0, p.getX() - other.getX(), p.getZ() - other.getZ());
-            other.hurtMarked = true;
-        }
-
-        p.setHealth(p.getMaxHealth());
-        p.getFoodData().eat(20, 1.0F);
-        p.clearFire();
-        command(p, "powerborne set_property @s energy_bar_lightning 200");
-        command(p, "powerborne set_property @s god_mode_cooldown 0");
-        // La energía se sincroniza antes de poder encender el god mode
-        server(p).tell(new net.minecraft.server.TickTask(server(p).getTickCount() + 5, () -> godMode(p)));
-    }
-
-    private static MinecraftServer server(ServerPlayer p) {
-        return p.server;
     }
 
     private static void command(ServerPlayer p, String text) {
@@ -231,35 +83,175 @@ public class Worthiness {
                 p.createCommandSourceStack().withPermission(4).withSuppressedOutput(), text);
     }
 
-    // Enciende la habilidad god mode de Powerborne; si no se puede, da efectos parecidos
-    private static void godMode(ServerPlayer p) {
-        try {
-            Class<?> util = Class.forName("net.threetag.palladium.power.ability.AbilityUtil");
-            for (Method get : util.getMethods()) {
-                Class<?>[] args = get.getParameterTypes();
-                if (args.length != 3 || args[1] != ResourceLocation.class || args[2] != String.class
-                        || !args[0].isInstance(p)) continue;
-                Object ability = get.invoke(null, p, new ResourceLocation("powerborne", "god_of_thunder"), "god_mode");
-                if (ability == null) continue;
-                for (Method start : ability.getClass().getMethods()) {
-                    if (!start.getName().equals("startActivationTimer")) continue;
-                    if (start.getParameterCount() == 2) start.invoke(ability, p, 1200);
-                    else if (start.getParameterCount() == 1) start.invoke(ability, 1200);
-                    else continue;
-                    return;
+    private static void superpower(ServerPlayer p, String action) {
+        command(p, "palladium superpower " + action + " armacontrol:furia @s");
+        command(p, "superpower " + action + " armacontrol:furia @s");
+    }
+
+    @SubscribeEvent
+    public static void death(LivingDeathEvent e) {
+        if (e.getEntity() instanceof ServerPlayer dead) data(dead).remove("acRaiders");
+        if (!(e.getSource().getEntity() instanceof ServerPlayer p)) return;
+        LivingEntity victim = e.getEntity();
+        CompoundTag d = data(p);
+        if (victim instanceof Villager && has(p, "powerborne:worthiness/worthy") && isThor(p)) {
+            int count = d.getInt("acVillagers") + 1;
+            d.putInt("acVillagers", count);
+            if (count >= VILLAGER_LIMIT) lose(p);
+        } else if (victim instanceof Raider && d.getBoolean("acUnworthy")) {
+            d.putInt("acRaiders", d.getInt("acRaiders") + 1);
+        }
+    }
+
+    private static void lose(ServerPlayer p) {
+        CompoundTag d = data(p);
+        d.putBoolean("acUnworthy", true);
+        d.remove("acVillagers");
+        d.remove("acRaiders");
+        // También se quitan los requisitos para que Powerborne no la devuelva sola
+        set(p, "powerborne:worthiness/worthy", false);
+        set(p, "powerborne:worthiness/hero_of_the_village", false);
+        set(p, "powerborne:worthiness/hostile_killer", false);
+        set(p, "armacontrol:the_most_worthy", false);
+        set(p, "armacontrol:unworthy", true);
+        p.sendSystemMessage(Component.literal("Ya no eres digno.").withStyle(ChatFormatting.DARK_RED));
+    }
+
+    private static void redeem(ServerPlayer p) {
+        CompoundTag d = data(p);
+        d.remove("acUnworthy");
+        d.remove("acRaiders");
+        d.remove("acVillagers");
+        set(p, "powerborne:worthiness/worthy", true);
+        set(p, "armacontrol:unworthy", true);
+        set(p, "armacontrol:the_most_worthy", true);
+    }
+
+    // Forma 1: a punto de morir tras matar pillagers
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void damage(LivingDamageEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || p.getHealth() - e.getAmount() > 6) return;
+        CompoundTag d = data(p);
+        if (!d.getBoolean("acUnworthy") || d.getInt("acRaiders") < PILLAGERS_NEEDED || !isThor(p)) return;
+        e.setCanceled(true);
+        hammerFalls(p);
+    }
+
+    // Forma 2: ganar una raid
+    @SubscribeEvent
+    public static void hero(MobEffectEvent.Added e) {
+        if (e.getEntity() instanceof ServerPlayer p && e.getEffectInstance().getEffect() == MobEffects.HERO_OF_THE_VILLAGE
+                && data(p).getBoolean("acUnworthy") && isThor(p)) {
+            hammerFalls(p);
+        }
+    }
+
+    private static void hammerFalls(ServerPlayer p) {
+        redeem(p);
+        p.setHealth(p.getMaxHealth());
+        p.clearFire();
+        p.invulnerableTime = 60;
+        ServerLevel level = p.serverLevel();
+
+        ArmorStand best = null;
+        for (ArmorStand st : ServerControl.STANDS) {
+            if (!st.isRemoved() && st.level() == level && st.getTags().contains("powerborne.mjolnir")
+                    && !st.getMainHandItem().isEmpty()
+                    && (best == null || st.distanceTo(p) < best.distanceTo(p))) {
+                best = st;
+            }
+        }
+        Fall fall = new Fall();
+        fall.item = best == null ? ItemStack.EMPTY : best.getMainHandItem().copy();
+        if (best != null) {
+            for (Entity rider : new java.util.ArrayList<>(best.getPassengers())) rider.discard();
+            best.discard();
+            ServerControl.STANDS.remove(best);
+            fall.display = new ItemEntity(level, p.getX(), p.getY() + 25, p.getZ(), fall.item.copy(), 0, 0, 0);
+            fall.display.setNeverPickUp();
+            fall.display.setNoGravity(true);
+            fall.display.noPhysics = true;
+            fall.display.addTag("armacontrol.temp");
+            level.addFreshEntity(fall.display);
+        }
+        FALLS.put(p.getUUID(), fall);
+    }
+
+    private static void impact(ServerPlayer p, Fall fall) {
+        ServerLevel level = p.serverLevel();
+        if (fall.display != null) fall.display.discard();
+        LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level);
+        if (bolt != null) {
+            bolt.moveTo(p.position());
+            bolt.setVisualOnly(true);
+            level.addFreshEntity(bolt);
+        }
+        for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(8))) {
+            if (other == p) continue;
+            other.knockback(2.5, p.getX() - other.getX(), p.getZ() - other.getZ());
+            other.hurtMarked = true;
+        }
+        if (!fall.item.isEmpty()) {
+            if (p.getMainHandItem().isEmpty()) {
+                p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, fall.item);
+            } else if (!p.getInventory().add(fall.item)) {
+                p.drop(fall.item, false);
+            }
+        }
+        p.setHealth(p.getMaxHealth());
+        command(p, "powerborne set_property @s energy_bar_lightning 200");
+        superpower(p, "add");
+        data(p).putLong("acFuriaEnd", p.server.overworld().getGameTime() + 1200); // 60 segundos
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.ServerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        MinecraftServer server = e.getServer();
+        for (UUID id : new java.util.ArrayList<>(FALLS.keySet())) {
+            Fall fall = FALLS.get(id);
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null) continue; // cae cuando vuelva a entrar
+            if (fall.display != null && ++fall.ticks < 12) {
+                fall.display.setPos(p.getX(), p.getY() + 25 - fall.ticks * 2, p.getZ());
+                fall.display.setDeltaMovement(0, 0, 0);
+                fall.display.hasImpulse = true;
+                continue;
+            }
+            FALLS.remove(id);
+            impact(p, fall);
+        }
+        if (server.getTickCount() % 20 != 0) return;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            CompoundTag d = data(p);
+            long end = d.getLong("acFuriaEnd");
+            if (end > 0 && server.overworld().getGameTime() >= end) {
+                superpower(p, "remove");
+                d.remove("acFuriaEnd");
+            }
+            if (!d.getBoolean("acUnworthy")) continue;
+            if (has(p, "powerborne:worthiness/worthy")) {
+                redeem(p); // la recuperó por otro camino
+                continue;
+            }
+            // Si no es digno, no puede cargar el Mjolnir
+            ResourceLocation mjolnir = new ResourceLocation("powerborne", "mjolnir");
+            for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+                ItemStack stack = p.getInventory().getItem(i);
+                if (mjolnir.equals(ForgeRegistries.ITEMS.getKey(stack.getItem()))) {
+                    p.drop(p.getInventory().removeItemNoUpdate(i), false);
                 }
             }
-        } catch (ReflectiveOperationException | IllegalArgumentException ex) {
-            if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] god mode: " + ex));
         }
-        p.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1200, 2));
-        p.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1200, 1));
-        p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 1200, 1));
-        p.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 1200, 1));
     }
 
     @SubscribeEvent
     public static void stopping(ServerStoppingEvent e) {
-        MIRACLES.clear();
+        FALLS.forEach((id, fall) -> {
+            if (fall.display != null) fall.display.discard();
+            ServerPlayer p = e.getServer().getPlayerList().getPlayer(id);
+            if (p != null && !fall.item.isEmpty() && !p.getInventory().add(fall.item)) p.drop(fall.item, false);
+        });
+        FALLS.clear();
     }
 }

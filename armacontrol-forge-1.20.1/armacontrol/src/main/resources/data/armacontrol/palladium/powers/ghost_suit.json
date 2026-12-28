@@ -1,0 +1,12 @@
+{
+  "name": "Traje de cuero",
+  "icon": "fsang:ghost_rider_robbie_chestplate",
+  "abilities": {
+    "suit_layer": {
+      "type": "palladium:render_layer",
+      "render_layer": "armacontrol:ghost_suit",
+      "hidden": true,
+      "hidden_in_bar": true
+    }
+  }
+}

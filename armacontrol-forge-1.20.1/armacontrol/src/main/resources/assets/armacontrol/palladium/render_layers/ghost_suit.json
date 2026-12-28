@@ -1,0 +1,5 @@
+{
+  "model_layer": { "normal": "palladium:humanoid#tight_suit", "slim": "palladium:humanoid#tight_suit_slim" },
+  "render_type": "minecraft:cutout",
+  "texture": "fsang:textures/models/skin/ghost_rider_robbie_suit.png"
+}
