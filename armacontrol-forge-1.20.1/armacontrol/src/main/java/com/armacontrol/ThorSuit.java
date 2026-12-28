@@ -30,11 +30,11 @@ public class ThorSuit {
 
     @SubscribeEvent
     public static void setup(FMLCommonSetupEvent e) {
-        e.enqueueWork(() -> CHANNEL.registerMessage(0, Change.class, (m, b) -> {}, b -> new Change(),
+        e.enqueueWork(() -> { CHANNEL.registerMessage(0, Change.class, (m, b) -> {}, b -> new Change(),
                 (m, c) -> {
                     c.get().enqueueWork(() -> change(c.get().getSender()));
                     c.get().setPacketHandled(true);
-                }, Optional.of(NetworkDirection.PLAY_TO_SERVER)));
+                }, Optional.of(NetworkDirection.PLAY_TO_SERVER)); });
     }
 
     private static boolean isSuit(ItemStack stack) {
