@@ -66,7 +66,7 @@ public class ServerControl {
     private static final List<Entity> PENDING = new ArrayList<>();
     private static final Set<Entity> SHIELDS = new HashSet<>(); // escudos en el aire
     private static final Set<Entity> FLYING = new HashSet<>(); // martillos lanzados
-    private static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
+    static final Set<ArmorStand> STANDS = new HashSet<>(); // armas dejadas en el mundo
 
     @SubscribeEvent
     public static void join(EntityJoinLevelEvent e) {

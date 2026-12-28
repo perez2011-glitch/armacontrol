@@ -1,0 +1,1 @@
+{"parent": "armacontrol:unworthy", "display": {"icon": {"item": "powerborne:mjolnir"}, "title": {"text": "THE MOST WORTHY"}, "description": {"text": "Recuperaste tu dignidad."}, "frame": "challenge", "show_toast": true, "announce_to_chat": true, "hidden": false}, "criteria": {"impossible": {"trigger": "minecraft:impossible"}}}

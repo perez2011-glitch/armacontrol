@@ -1,0 +1,1 @@
+{"parent": "powerborne:worthiness/worthy", "display": {"icon": {"item": "minecraft:emerald"}, "title": {"text": "Unworthy"}, "description": {"text": "Has dejado de ser digno del Mjolnir."}, "frame": "challenge", "show_toast": true, "announce_to_chat": true, "hidden": false}, "criteria": {"impossible": {"trigger": "minecraft:impossible"}}}
