@@ -25,13 +25,13 @@ public class Bifrost {
 
     @SubscribeEvent
     public static void setup(FMLCommonSetupEvent e) {
-        e.enqueueWork(() -> CHANNEL.registerMessage(0, Mark.class,
+        e.enqueueWork(() -> { CHANNEL.registerMessage(0, Mark.class,
                 (m, b) -> { b.writeInt(m.x()); b.writeInt(m.z()); },
                 b -> new Mark(b.readInt(), b.readInt()),
                 (m, c) -> {
                     c.get().enqueueWork(() -> mark(c.get().getSender(), m));
                     c.get().setPacketHandled(true);
-                }, Optional.of(NetworkDirection.PLAY_TO_SERVER)));
+                }, Optional.of(NetworkDirection.PLAY_TO_SERVER)); });
     }
 
     private static void mark(ServerPlayer p, Mark m) {
