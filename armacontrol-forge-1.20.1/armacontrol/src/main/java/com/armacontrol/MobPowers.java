@@ -421,6 +421,7 @@ public class MobPowers {
         if (power == null) return;
 
         if (target instanceof ServerPlayer other) {
+            if (ThorSuit.isSentryOff(other)) return; // Sentry apagado sigue siendo Sentry
             if (!addSuperpower(other, power.equals("hulk") ? "hulk_transform" : power)) return;
         } else if (target instanceof Mob mob) {
             give(mob, power);
