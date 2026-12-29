@@ -108,6 +108,7 @@ public class ThorSuit {
             p.sendSystemMessage(Component.literal("[armacontrol] " + ex));
             return true;
         }
+        sentrySuit(p, saved, off);
         saved.putBoolean(SENTRY_OFF, !off);
         p.getPersistentData().put(Player.PERSISTED_NBT_TAG, saved);
         p.getCooldowns().addCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD, 40);
@@ -117,6 +118,47 @@ public class ThorSuit {
                 off ? SoundEvents.BEACON_ACTIVATE : SoundEvents.BEACON_DEACTIVATE,
                 SoundSource.PLAYERS, 1.0F, 1.2F);
         return true;
+    }
+
+    private static boolean isSentrySuit(ItemStack stack) {
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return id != null && id.toString().equals("powerborne:sentry_suit");
+    }
+
+    // Encender pone el traje; apagar lo quita y lo guarda para la próxima vez
+    private static void sentrySuit(ServerPlayer p, CompoundTag saved, boolean turningOn) {
+        String key = "armacontrolSentrySuit";
+        ItemStack chest = p.getItemBySlot(EquipmentSlot.CHEST);
+        if (!turningOn) {
+            if (isSentrySuit(chest)) {
+                saved.put(key, chest.save(new CompoundTag()));
+                p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+            }
+            return;
+        }
+        if (isSentrySuit(chest)) return;
+
+        ItemStack suit = ItemStack.of(saved.getCompound(key));
+        saved.remove(key);
+        Inventory inventory = p.getInventory();
+        for (int i = 0; suit.isEmpty() && i < inventory.items.size(); i++) {
+            if (isSentrySuit(inventory.items.get(i))) {
+                suit = inventory.items.get(i);
+                inventory.items.set(i, ItemStack.EMPTY);
+            }
+        }
+        if (suit.isEmpty()) {
+            ResourceLocation id = new ResourceLocation("powerborne", "sentry_suit");
+            if (!ForgeRegistries.ITEMS.containsKey(id)) return;
+            suit = new ItemStack(ForgeRegistries.ITEMS.getValue(id));
+            suit.getOrCreateTag().putBoolean("cosmetic", true);
+        }
+        // Lo que llevabas en la pechera pasa al inventario (o cae si está lleno)
+        if (!chest.isEmpty()) {
+            ItemStack before = chest.copy();
+            if (!inventory.add(before)) p.drop(before, false);
+        }
+        p.setItemSlot(EquipmentSlot.CHEST, suit);
     }
 
     // Dos formas de comprobarlo: los datos que Palladium guarda en el jugador y su comando
