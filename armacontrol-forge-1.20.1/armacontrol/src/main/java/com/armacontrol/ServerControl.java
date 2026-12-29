@@ -11,7 +11,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 import net.minecraft.advancements.Advancement;
-import net.minecraft.commands.CommandSource;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -396,20 +395,16 @@ public class ServerControl {
     }
 
     static String readPowers(ServerPlayer p) {
-        StringBuilder out = new StringBuilder();
-        CommandSource reader = new CommandSource() {
-            public void sendSystemMessage(Component message) { out.append(message.toString()); }
-            public boolean acceptsSuccess() { return true; }
-            public boolean acceptsFailure() { return false; }
-            public boolean shouldInformAdmins() { return false; }
-        };
-        for (String command : new String[] {"palladium superpower query @s", "superpower query @s"}) {
-            p.server.getCommands().performPrefixedCommand(
-                    p.createCommandSourceStack().withSource(reader).withPermission(2), command);
-            if (out.length() > 0) break;
+        try {
+            // Se pregunta directamente a Palladium qué superpoderes tiene el jugador
+            Object ids = Class.forName("net.threetag.palladium.power.SuperpowerUtil")
+                    .getMethod("getSuperpowerIds", LivingEntity.class)
+                    .invoke(null, p);
+            return String.valueOf(ids).toLowerCase();
+        } catch (ReflectiveOperationException ex) {
+            if (Config.DEBUG.get()) p.sendSystemMessage(Component.literal("[armacontrol] " + ex));
+            return "";
         }
-        String powers = out.toString().replace(p.getScoreboardName(), "").toLowerCase();
-        return powers;
     }
 
     private static boolean breakShield(Entity shield, CompoundTag data, ServerPlayer thrower, ServerPlayer catcher) {
