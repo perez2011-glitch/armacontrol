@@ -163,12 +163,14 @@ public class Worthiness {
             for (Entity rider : new java.util.ArrayList<>(best.getPassengers())) rider.discard();
             best.discard();
             ServerControl.STANDS.remove(best);
-            fall.display = new ItemEntity(level, p.getX(), p.getY() + 25, p.getZ(), fall.item.copy(), 0, 0, 0);
+            fall.display = new ItemEntity(level, p.getX(), p.getY() + 25, p.getZ(),
+                    new ItemStack(net.minecraft.world.item.Items.STICK), 0, 0, 0);
             fall.display.setNeverPickUp();
             fall.display.setNoGravity(true);
             fall.display.noPhysics = true;
             fall.display.addTag("armacontrol.temp");
             level.addFreshEntity(fall.display);
+            fall.display.setItem(fall.item.copy());
         }
         FALLS.put(p.getUUID(), fall);
     }
