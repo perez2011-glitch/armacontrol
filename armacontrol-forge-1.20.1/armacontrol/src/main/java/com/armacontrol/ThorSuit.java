@@ -1,6 +1,7 @@
 package com.armacontrol;
 
 import java.util.Optional;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -42,14 +43,27 @@ public class ThorSuit {
         return id != null && id.toString().equals("powerborne:thor_suit");
     }
 
+    // Dos formas de comprobarlo: los datos que Palladium guarda en el jugador y su comando
+    private static boolean isThor(ServerPlayer p) {
+        String saved = p.saveWithoutId(new CompoundTag()).getCompound("ForgeCaps").toString();
+        return saved.contains("powerborne:god_of_thunder")
+                || ServerControl.readPowers(p).toLowerCase().contains("thunder");
+    }
+
     private static void change(ServerPlayer p) {
         if (p == null || !p.isAlive()) return;
-        // Spider-Man usa la misma tecla: solo reacciona si eres Thor
-        if (!ServerControl.readPowers(p).toLowerCase().contains("thunder")) return;
+        boolean thor = isThor(p);
         if (p.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD)) return;
 
         Inventory inventory = p.getInventory();
         ItemStack chest = p.getItemBySlot(EquipmentSlot.CHEST);
+        // Solo quien tiene el poder de Thor. El aviso sale si tienes el traje puesto o guardado
+        if (!thor) {
+            if (isSuit(chest) || inventory.items.stream().anyMatch(ThorSuit::isSuit)) {
+                p.displayClientMessage(Component.literal("Solo Thor puede invocar el traje"), true);
+            }
+            return;
+        }
         if (isSuit(chest)) {
             // Quitarse el traje
             if (inventory.getFreeSlot() < 0) {
@@ -66,10 +80,7 @@ public class ThorSuit {
                     break;
                 }
             }
-            if (slot < 0) {
-                p.displayClientMessage(Component.literal("No tienes el traje de Thor en el inventario"), true);
-                return;
-            }
+            if (slot < 0) return; // sin mensaje: otros héroes usan la misma tecla
             ItemStack suit = inventory.items.get(slot);
             inventory.items.set(slot, chest.copy()); // tu pechera queda donde estaba el traje
             p.setItemSlot(EquipmentSlot.CHEST, suit);
