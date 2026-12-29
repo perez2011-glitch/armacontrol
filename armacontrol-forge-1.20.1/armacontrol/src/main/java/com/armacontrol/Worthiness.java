@@ -33,7 +33,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** Perder y recuperar la dignidad. Solo afecta a quien tiene los poderes de Thor. */
+/** Perder y recuperar la dignidad. Afecta a cualquiera que sea digno. */
 @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
 public class Worthiness {
     private static final int VILLAGER_LIMIT = 50, PILLAGERS_NEEDED = 5;
@@ -50,11 +50,6 @@ public class Worthiness {
         CompoundTag saved = root.getCompound(Player.PERSISTED_NBT_TAG);
         root.put(Player.PERSISTED_NBT_TAG, saved);
         return saved;
-    }
-
-    private static boolean isThor(ServerPlayer p) {
-        String powers = ServerControl.readPowers(p);
-        return powers.contains("thunder") || powers.contains("thor");
     }
 
     private static Advancement advancement(ServerPlayer p, String id) {
@@ -94,9 +89,10 @@ public class Worthiness {
         if (!(e.getSource().getEntity() instanceof ServerPlayer p)) return;
         LivingEntity victim = e.getEntity();
         CompoundTag d = data(p);
-        if (victim instanceof Villager && has(p, "powerborne:worthiness/worthy") && isThor(p)) {
+        if (victim instanceof Villager && has(p, "powerborne:worthiness/worthy")) {
             int count = d.getInt("acVillagers") + 1;
             d.putInt("acVillagers", count);
+            p.displayClientMessage(Component.literal("Aldeanos asesinados: " + count + "/" + VILLAGER_LIMIT), true);
             if (count >= VILLAGER_LIMIT) lose(p);
         } else if (victim instanceof Raider && d.getBoolean("acUnworthy")) {
             d.putInt("acRaiders", d.getInt("acRaiders") + 1);
@@ -132,7 +128,7 @@ public class Worthiness {
     public static void damage(LivingDamageEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p) || p.getHealth() - e.getAmount() > 6) return;
         CompoundTag d = data(p);
-        if (!d.getBoolean("acUnworthy") || d.getInt("acRaiders") < PILLAGERS_NEEDED || !isThor(p)) return;
+        if (!d.getBoolean("acUnworthy") || d.getInt("acRaiders") < PILLAGERS_NEEDED) return;
         e.setCanceled(true);
         hammerFalls(p);
     }
@@ -141,7 +137,7 @@ public class Worthiness {
     @SubscribeEvent
     public static void hero(MobEffectEvent.Added e) {
         if (e.getEntity() instanceof ServerPlayer p && e.getEffectInstance().getEffect() == MobEffects.HERO_OF_THE_VILLAGE
-                && data(p).getBoolean("acUnworthy") && isThor(p)) {
+                && data(p).getBoolean("acUnworthy")) {
             hammerFalls(p);
         }
     }
