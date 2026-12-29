@@ -11,8 +11,13 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -43,6 +48,77 @@ public class ThorSuit {
         return id != null && id.toString().equals("powerborne:thor_suit");
     }
 
+    private static final String SENTRY_OFF = "armacontrolSentryOff";
+
+    static boolean isSentryOff(Player p) {
+        return p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean(SENTRY_OFF);
+    }
+
+    // Con los poderes apagados sigues siendo Sentry: no puedes usar otro vial
+    @Mod.EventBusSubscriber(modid = ArmaControl.MODID)
+    public static class NoVials {
+        private static boolean block(Player p, ItemStack stack) {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            if (p.level().isClientSide || id == null || !id.toString().equals("powerborne:filled_vial")
+                    || !isSentryOff(p)) return false;
+            p.displayClientMessage(Component.literal("Ya tienes los poderes de Sentry, aunque estén apagados"), true);
+            return true;
+        }
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public static void air(PlayerInteractEvent.RightClickItem e) {
+            if (block(e.getEntity(), e.getItemStack())) e.setCanceled(true);
+        }
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public static void onBlock(PlayerInteractEvent.RightClickBlock e) {
+            if (block(e.getEntity(), e.getItemStack())) e.setCanceled(true);
+        }
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public static void onEntity(PlayerInteractEvent.EntityInteract e) {
+            if (block(e.getEntity(), e.getItemStack())) e.setCanceled(true);
+        }
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public static void drink(LivingEntityUseItemEvent.Start e) {
+            if (e.getEntity() instanceof Player p && block(p, e.getItem())) e.setCanceled(true);
+        }
+    }
+
+    // Como Bob: apaga sus poderes para que no salga The Void. Devuelve true si la tecla era para Sentry
+    private static boolean toggleSentry(ServerPlayer p) {
+        // Se guarda en PERSISTED_NBT_TAG para que morir con los poderes apagados no los borre
+        CompoundTag saved = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        String powers = ServerControl.readPowers(p);
+        boolean off = saved.getBoolean(SENTRY_OFF);
+        if (!off && !powers.contains("powerborne:sentry,") && !powers.contains("powerborne:sentry]")
+                && !powers.contains("powerborne:void")) return false;
+        if (p.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD)) return true;
+
+        if (!off && (powers.contains("powerborne:void") || p.getTags().contains("powerborne.void_active"))) {
+            p.displayClientMessage(Component.literal("The Void no te deja apagar tus poderes"), true);
+            return true;
+        }
+        try {
+            Class.forName("net.threetag.palladium.power.SuperpowerUtil")
+                    .getMethod(off ? "addSuperpower" : "removeSuperpower", LivingEntity.class, ResourceLocation.class)
+                    .invoke(null, p, new ResourceLocation("powerborne", "sentry"));
+        } catch (ReflectiveOperationException ex) {
+            p.sendSystemMessage(Component.literal("[armacontrol] " + ex));
+            return true;
+        }
+        saved.putBoolean(SENTRY_OFF, !off);
+        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, saved);
+        p.getCooldowns().addCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD, 40);
+        p.displayClientMessage(Component.literal(off ? "Poderes de Sentry encendidos"
+                : "Poderes de Sentry apagados"), true);
+        p.serverLevel().playSound(null, p.blockPosition(),
+                off ? SoundEvents.BEACON_ACTIVATE : SoundEvents.BEACON_DEACTIVATE,
+                SoundSource.PLAYERS, 1.0F, 1.2F);
+        return true;
+    }
+
     // Dos formas de comprobarlo: los datos que Palladium guarda en el jugador y su comando
     private static boolean isThor(ServerPlayer p) {
         String saved = p.saveWithoutId(new CompoundTag()).getCompound("ForgeCaps").toString();
@@ -52,6 +128,7 @@ public class ThorSuit {
 
     private static void change(ServerPlayer p) {
         if (p == null || !p.isAlive()) return;
+        if (toggleSentry(p)) return; // Sentry usa la misma tecla
         boolean thor = isThor(p);
         if (p.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD)) return;
 
