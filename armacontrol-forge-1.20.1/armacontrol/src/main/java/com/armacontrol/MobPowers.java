@@ -304,7 +304,8 @@ public class MobPowers {
         t.shield = "captain_america".equals(power(mob));
         if (t.shield) t.item = shieldProjectile(level, mob, weapon);
         if (t.item == null) { // el hacha sale como objeto
-            ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getEyeY() - 0.4, mob.getZ(), weapon.copy(), 0, 0, 0);
+            ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getEyeY() - 0.4, mob.getZ(),
+                    new ItemStack(net.minecraft.world.item.Items.STICK), 0, 0, 0);
             drop.setNeverPickUp();
             drop.setUnlimitedLifetime();
             drop.noPhysics = true;
@@ -313,6 +314,8 @@ public class MobPowers {
         t.item.setNoGravity(true);
         t.item.addTag(TEMP);
         level.addFreshEntity(t.item);
+        // El arma se pone después, para que Powerborne no la deje como copia en el suelo
+        if (t.item instanceof ItemEntity flyingItem) flyingItem.setItem(weapon.copy());
         mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         mob.playSound(SoundEvents.TRIDENT_THROW, 1.0F, 1.0F);
         THROWS.put(mob, t);
