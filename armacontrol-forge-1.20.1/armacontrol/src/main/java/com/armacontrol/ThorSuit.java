@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
@@ -168,8 +169,75 @@ public class ThorSuit {
                 || ServerControl.readPowers(p).toLowerCase().contains("thunder");
     }
 
+    // Pasa el escudo de la mano (principal o secundaria) al slot de espalda de Curios
+    private static boolean stowShield(ServerPlayer p) {
+        InteractionHand hand = isShield(p.getMainHandItem()) ? InteractionHand.MAIN_HAND
+                : isShield(p.getOffhandItem()) ? InteractionHand.OFF_HAND : null;
+        if (hand == null) return drawShield(p);
+
+        boolean stored = top.theillusivec4.curios.api.CuriosApi.getCuriosHelper().getCuriosHandler(p)
+                .resolve()
+                .flatMap(curios -> curios.getStacksHandler("back"))
+                .map(back -> {
+                    var stacks = back.getStacks();
+                    for (int i = 0; i < stacks.getSlots(); i++) {
+                        if (!stacks.getStackInSlot(i).isEmpty()) continue;
+                        stacks.setStackInSlot(i, p.getItemInHand(hand).copy());
+                        p.setItemInHand(hand, ItemStack.EMPTY);
+                        return true;
+                    }
+                    return false;
+                })
+                .orElse(false);
+
+        if (stored) {
+            p.serverLevel().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON,
+                    SoundSource.PLAYERS, 1.0F, 1.0F);
+        } else {
+            p.displayClientMessage(Component.literal("Ya llevas algo en la espalda"), true);
+        }
+        return true;
+    }
+
+    // Con la mano vacía, saca el escudo de la espalda
+    private static boolean drawShield(ServerPlayer p) {
+        if (!p.getMainHandItem().isEmpty()) return false;
+        // Thor y Sentry usan la tecla para lo suyo: ellos sacan el escudo agachados
+        if (!p.isShiftKeyDown() && (isThor(p) || ServerControl.readPowers(p).contains("sentry")
+                || p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean(SENTRY_OFF))) {
+            return false;
+        }
+
+        boolean drawn = top.theillusivec4.curios.api.CuriosApi.getCuriosHelper().getCuriosHandler(p)
+                .resolve()
+                .flatMap(curios -> curios.getStacksHandler("back"))
+                .map(back -> {
+                    var stacks = back.getStacks();
+                    for (int i = 0; i < stacks.getSlots(); i++) {
+                        if (!isShield(stacks.getStackInSlot(i))) continue;
+                        p.setItemInHand(InteractionHand.MAIN_HAND, stacks.getStackInSlot(i).copy());
+                        stacks.setStackInSlot(i, ItemStack.EMPTY);
+                        return true;
+                    }
+                    return false;
+                })
+                .orElse(false);
+
+        if (drawn) {
+            p.serverLevel().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON,
+                    SoundSource.PLAYERS, 1.0F, 1.2F);
+        }
+        return drawn;
+    }
+
+    private static boolean isShield(ItemStack stack) {
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return !stack.isEmpty() && id != null && id.toString().equals(Config.SHIELD.get());
+    }
+
     private static void change(ServerPlayer p) {
         if (p == null || !p.isAlive()) return;
+        if (stowShield(p)) return; // con el escudo en la mano, la tecla lo guarda
         if (toggleSentry(p)) return; // Sentry usa la misma tecla
         boolean thor = isThor(p);
         if (p.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD)) return;
