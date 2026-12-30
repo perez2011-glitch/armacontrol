@@ -8,6 +8,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PlayerRideableJumping;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -17,7 +18,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
 /** Un Mob sin inteligencia: solo se mueve cuando un jugador lo conduce. */
-public class Motorcycle extends Mob {
+public class Motorcycle extends Mob implements PlayerRideableJumping {
+    private float jumpPower; // carga de la barra de salto
+
     public Motorcycle(EntityType<? extends Motorcycle> type, Level level) {
         super(type, level);
         setMaxUpStep(1.1F); // sube bloques sin saltar
@@ -66,6 +69,32 @@ public class Motorcycle extends Mob {
     protected void tickRidden(Player rider, Vec3 input) {
         super.tickRidden(rider, input);
         face(rider.getYRot()); // gira hacia donde miras
+        if (isControlledByLocalInstance() && onGround() && jumpPower > 0) {
+            Vec3 forward = Vec3.directionFromRotation(0, getYRot()).scale(0.6 * jumpPower);
+            setDeltaMovement(getDeltaMovement().add(forward.x, 0.45 + 0.55 * jumpPower, forward.z));
+            hasImpulse = true;
+            jumpPower = 0;
+        }
+    }
+
+    // Barra de salto como la de los caballos: mantén Espacio y suelta
+    @Override
+    public void onPlayerJump(int power) {
+        jumpPower = power >= 90 ? 1.0F : 0.4F + 0.4F * power / 90.0F;
+    }
+
+    @Override
+    public boolean canJump() {
+        return true;
+    }
+
+    @Override
+    public void handleStartJump(int power) {
+        playSound(net.minecraft.sounds.SoundEvents.HORSE_JUMP, 0.6F, 0.6F);
+    }
+
+    @Override
+    public void handleStopJump() {
     }
 
     @Override

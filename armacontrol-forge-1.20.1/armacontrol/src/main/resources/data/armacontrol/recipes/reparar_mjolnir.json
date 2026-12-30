@@ -1,0 +1,36 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "ingredients": [
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "armacontrol:fragmento_mjolnir"
+  },
+  {
+   "item": "powerborne:uru_ingot"
+  }
+ ],
+ "result": {
+  "item": "powerborne:mjolnir",
+  "nbt": "{acRepaired:1b,acCracked:1b,acBadly:1b}"
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "name": "Grietas",
+ "icon": "powerborne:mjolnir",
+ "abilities": {
+  "capa": {
+   "type": "palladium:render_layer",
+   "render_layer": "armacontrol:grietas_mjolnir",
+   "hidden": true,
+   "hidden_in_bar": true
+  }
+ }
+}

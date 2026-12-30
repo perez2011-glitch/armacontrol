@@ -1,0 +1,142 @@
+{
+ "type": "palladium:compound",
+ "layers": [
+  {
+   "type": "geckolib:default",
+   "model": "powerborne:geo/stormbreaker_item.geo.json",
+   "texture": {
+    "type": "palladium:default",
+    "base": "armacontrol:textures/models/grietas_stormbreaker_#nivel.png",
+    "variables": {
+     "nivel": {
+      "type": "palladium:condition",
+      "conditions": [
+       {
+        "type": "palladium:item_in_slot",
+        "slot": "mainhand",
+        "item": {
+         "type": "forge:partial_nbt",
+         "item": "powerborne:stormbreaker",
+         "nbt": "{acBadly:1b}"
+        }
+       }
+      ],
+      "true_value": "2",
+      "false_value": "1"
+     }
+    }
+   },
+   "bones": {
+    "right_arm": "armorRightArm",
+    "left_arm": "armorLeftArm"
+   },
+   "first_person_conditions": false,
+   "third_person_conditions": [
+    {
+     "type": "palladium:item_in_slot",
+     "slot": "mainhand",
+     "item": {
+      "type": "forge:partial_nbt",
+      "item": "powerborne:stormbreaker",
+      "nbt": "{acCracked:1b}"
+     }
+    },
+    {
+     "type": "palladium:entity_type",
+     "entity_type": "minecraft:armor_stand"
+    }
+   ]
+  },
+  {
+   "type": "geckolib:default",
+   "model": "powerborne:geo/stormbreaker_right.geo.json",
+   "texture": {
+    "type": "palladium:default",
+    "base": "armacontrol:textures/models/grietas_stormbreaker_#nivel.png",
+    "variables": {
+     "nivel": {
+      "type": "palladium:condition",
+      "conditions": [
+       {
+        "type": "palladium:item_in_slot",
+        "slot": "mainhand",
+        "item": {
+         "type": "forge:partial_nbt",
+         "item": "powerborne:stormbreaker",
+         "nbt": "{acBadly:1b}"
+        }
+       }
+      ],
+      "true_value": "2",
+      "false_value": "1"
+     }
+    }
+   },
+   "bones": {
+    "right_arm": "armorRightArm",
+    "left_arm": "armorLeftArm"
+   },
+   "first_person_conditions": false,
+   "third_person_conditions": [
+    {
+     "type": "palladium:item_in_slot",
+     "slot": "mainhand",
+     "item": {
+      "type": "forge:partial_nbt",
+      "item": "powerborne:stormbreaker",
+      "nbt": "{acCracked:1b}"
+     }
+    },
+    {
+     "type": "palladium:not",
+     "conditions": {
+      "type": "palladium:entity_type",
+      "entity_type": "minecraft:armor_stand"
+     }
+    }
+   ]
+  },
+  {
+   "type": "geckolib:default",
+   "model": "powerborne:geo/stormbreaker_right.geo.json",
+   "texture": {
+    "type": "palladium:default",
+    "base": "armacontrol:textures/models/grietas_stormbreaker_#nivel.png",
+    "variables": {
+     "nivel": {
+      "type": "palladium:condition",
+      "conditions": [
+       {
+        "type": "palladium:item_in_slot",
+        "slot": "mainhand",
+        "item": {
+         "type": "forge:partial_nbt",
+         "item": "powerborne:stormbreaker",
+         "nbt": "{acBadly:1b}"
+        }
+       }
+      ],
+      "true_value": "2",
+      "false_value": "1"
+     }
+    }
+   },
+   "bones": {
+    "right_arm": "armorRightArm",
+    "left_arm": "armorLeftArm"
+   },
+   "first_person_conditions": [
+    {
+     "type": "palladium:item_in_slot",
+     "slot": "mainhand",
+     "item": {
+      "type": "forge:partial_nbt",
+      "item": "powerborne:stormbreaker",
+      "nbt": "{acCracked:1b}"
+     }
+    }
+   ],
+   "third_person_conditions": false
+  }
+ ]
+}

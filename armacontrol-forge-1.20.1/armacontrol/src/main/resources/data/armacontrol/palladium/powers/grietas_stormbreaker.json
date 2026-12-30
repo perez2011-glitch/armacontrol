@@ -1,0 +1,12 @@
+{
+ "name": "Grietas",
+ "icon": "powerborne:stormbreaker",
+ "abilities": {
+  "capa": {
+   "type": "palladium:render_layer",
+   "render_layer": "armacontrol:grietas_stormbreaker",
+   "hidden": true,
+   "hidden_in_bar": true
+  }
+ }
+}
