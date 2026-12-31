@@ -3,6 +3,7 @@ package com.armacontrol;
 import java.util.ArrayList;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,11 +13,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -35,6 +40,16 @@ public class BreakWeapon {
 
     @Mod.EventBusSubscriber(modid = ArmaControl.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
     public static class Shards {
+        // Los fragmentos salen en creativo, por si se pierden
+        @SubscribeEvent
+        public static void tabs(BuildCreativeModeTabContentsEvent e) {
+            if (e.getTabKey() != CreativeModeTabs.TOOLS_AND_UTILITIES) return;
+            for (ResourceLocation id : new ResourceLocation[] {HAMMER_SHARD, AXE_SHARD}) {
+                Item shard = ForgeRegistries.ITEMS.getValue(id);
+                if (shard != null) e.accept(new ItemStack(shard));
+            }
+        }
+
         @SubscribeEvent
         public static void register(RegisterEvent e) {
             e.register(ForgeRegistries.Keys.ITEMS, helper -> {
@@ -42,6 +57,37 @@ public class BreakWeapon {
                 helper.register(AXE_SHARD, new Item(new Item.Properties().fireResistant()));
             });
         }
+    }
+
+    // Arma lanzada contra un Sentry o The Void agachado: se hace pedazos al golpearlo
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void thrown(LivingAttackEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || !p.isShiftKeyDown()) return;
+        Entity weapon = e.getSource().getDirectEntity();
+        if (weapon == null) return;
+        boolean mjolnir = weapon.getTags().contains("powerborne.mjolnir_projectile");
+        if (!mjolnir && !weapon.getTags().contains("powerborne.stormbreaker_projectile")) return;
+        if (weapon.isRemoved()) { // ya se rompió en este mismo golpe
+            e.setCanceled(true);
+            return;
+        }
+        if (!(weapon instanceof TraceableEntity t) || !(t.getOwner() instanceof ServerPlayer owner)
+                || owner == p || !canBreak(p)) return;
+        try {
+            // Se borra la copia que Powerborne le devolvería al lanzador
+            CompoundTag data = (CompoundTag) owner.getClass().getMethod("kjs$getPersistentData").invoke(owner);
+            data.remove(mjolnir ? "MjolnirThrownItem" : "StormbreakerThrownItem");
+        } catch (ReflectiveOperationException ex) {
+            return;
+        }
+        e.setCanceled(true);
+        shatter(p.serverLevel(), weapon, mjolnir ? HAMMER_SHARD : AXE_SHARD);
+        p.displayClientMessage(Component.literal("Has hecho pedazos el arma"), true);
+    }
+
+    private static boolean canBreak(ServerPlayer p) {
+        String powers = ServerControl.readPowers(p);
+        return powers.contains("sentry,") || powers.contains("sentry]") || powers.contains("void");
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -53,8 +99,7 @@ public class BreakWeapon {
         boolean mjolnir = stand.getTags().contains("powerborne.mjolnir");
         if (!mjolnir && !stand.getTags().contains("powerborne.stormbreaker")) return;
 
-        String powers = ServerControl.readPowers(p);
-        if (!powers.contains("sentry,") && !powers.contains("sentry]") && !powers.contains("void")) return;
+        if (!canBreak(p)) return;
         e.setCanceled(true);
         ItemStack weapon = stand.getMainHandItem();
         if (weapon.isEmpty() || p.getCooldowns().isOnCooldown(weapon.getItem())) return;
@@ -79,7 +124,7 @@ public class BreakWeapon {
     }
 
     // Como en Ragnarok: estalla en pedazos con una onda de energía
-    private static void shatter(ServerLevel level, ArmorStand stand, ResourceLocation shardId) {
+    private static void shatter(ServerLevel level, Entity stand, ResourceLocation shardId) {
         double x = stand.getX(), y = stand.getY() + 0.7, z = stand.getZ();
         for (Entity rider : new ArrayList<>(stand.getPassengers())) rider.discard();
         stand.discard();
