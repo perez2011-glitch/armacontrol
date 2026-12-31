@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.client.KeyMapping;
@@ -43,6 +45,7 @@ public class BifrostMapScreen extends Screen {
 
     // Terreno explorado: por cada chunk, 256 bytes con el color de mapa de cada bloque
     private static final Map<Long, byte[]> CHUNKS = new HashMap<>();
+    private static final Set<Long> FRESH = new HashSet<>(); // chunks ya dibujados en esta sesión
     private static Path file;
     private static boolean changed;
     private static int ticks;
@@ -74,6 +77,7 @@ public class BifrostMapScreen extends Screen {
         public static void logout(ClientPlayerNetworkEvent.LoggingOut e) {
             save();
             CHUNKS.clear();
+            FRESH.clear();
             file = null;
         }
     }
@@ -101,6 +105,7 @@ public class BifrostMapScreen extends Screen {
         if (!now.equals(file)) { // otro mundo u otra dimensión
             save();
             CHUNKS.clear();
+            FRESH.clear();
             file = now;
             load();
         }
@@ -111,7 +116,7 @@ public class BifrostMapScreen extends Screen {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = center.x + dx, z = center.z + dz;
                 boolean near = Math.abs(dx) <= 1 && Math.abs(dz) <= 1; // lo cercano se actualiza
-                if (!near && (added >= 40 || CHUNKS.containsKey(ChunkPos.asLong(x, z)))) continue;
+                if (!near && (added >= 40 || FRESH.contains(ChunkPos.asLong(x, z)))) continue;
                 if (record(mc, x, z)) added++;
             }
         }
@@ -125,14 +130,31 @@ public class BifrostMapScreen extends Screen {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                pos.set((cx << 4) + x, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z), (cz << 4) + z);
-                int id = mc.level.getBlockState(pos).getMapColor(mc.level, pos).id;
-                colors[z * 16 + x] = (byte) id;
-                if (id != 0) any = true;
+                int wx = (cx << 4) + x, wz = (cz << 4) + z;
+                int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+                pos.set(wx, y, wz);
+                MapColor color = mc.level.getBlockState(pos).getMapColor(mc.level, pos);
+                int shade = 0; // 0 normal, 1 claro, 2 oscuro
+                if (color == MapColor.WATER) {
+                    int depth = 1;
+                    while (depth < 12 && !mc.level.getFluidState(pos.set(wx, y - depth, wz)).isEmpty()) depth++;
+                    boolean dots = ((wx + wz) & 1) == 0; // degradado según la profundidad
+                    if (depth <= 2 || depth <= 4 && dots) shade = 1;
+                    else if (depth >= 10 || depth >= 7 && dots) shade = 2;
+                } else {
+                    // Relieve: se compara con la altura del bloque del norte
+                    int north = z > 0 ? chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z - 1)
+                            : mc.level.getChunkSource().hasChunk(cx, cz - 1)
+                            ? mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, wx, wz - 1) - 1 : y;
+                    shade = y > north ? 1 : y < north ? 2 : 0;
+                }
+                colors[z * 16 + x] = (byte) (color.id | shade << 6);
+                if (color.id != 0) any = true;
             }
         }
         if (!any) return false;
         CHUNKS.put(ChunkPos.asLong(cx, cz), colors);
+        FRESH.add(ChunkPos.asLong(cx, cz));
         changed = true;
         return true;
     }
@@ -171,13 +193,13 @@ public class BifrostMapScreen extends Screen {
 
     // ---------- Pantalla ----------
 
-    private static final int PIXEL = 2; // tamaño en pantalla de cada punto del mapa
-
     private final ResourceLocation textureId = new ResourceLocation(ArmaControl.MODID, "bifrost_map");
     private DynamicTexture texture;
-    private int scale = 2, columns, rows, left, top;
+    private double zoom = 2; // puntos del mapa por bloque
+    private int columns, rows, mapWidth, mapHeight, left, top;
+    private double detail; // puntos del mapa por cada unidad de la interfaz
     private double centerX, centerZ, dragged;
-    private boolean centered;
+    private boolean centered, dirty;
     private Integer markX, markZ;
 
     private BifrostMapScreen() {
@@ -191,10 +213,14 @@ public class BifrostMapScreen extends Screen {
             centerZ = minecraft.player.getZ();
             centered = true;
         }
-        columns = Math.max(64, (width - 16) / PIXEL);
-        rows = Math.max(64, (height - 54) / PIXEL);
-        left = (width - columns * PIXEL) / 2;
+        left = 8;
         top = 22;
+        mapWidth = width - 16;
+        mapHeight = height - 54;
+        // Un punto por píxel real de la pantalla (hasta 3, para no dar tirones)
+        detail = Math.max(1, Math.min(3, minecraft.getWindow().getGuiScale()));
+        columns = (int) (mapWidth * detail);
+        rows = (int) (mapHeight * detail);
         if (texture != null) texture.close();
         texture = new DynamicTexture(columns, rows, false);
         minecraft.getTextureManager().register(textureId, texture);
@@ -202,16 +228,30 @@ public class BifrostMapScreen extends Screen {
     }
 
     private void paint() {
+        dirty = false;
         NativeImage image = texture.getPixels();
         if (image == null) return;
+        long lastKey = Long.MIN_VALUE;
+        byte[] chunk = null;
         for (int i = 0; i < columns; i++) {
+            int x = (int) Math.floor(centerX + (i - columns / 2.0) / zoom);
             for (int j = 0; j < rows; j++) {
-                int x = worldX(left + i * PIXEL), z = worldZ(top + j * PIXEL);
+                int z = (int) Math.floor(centerZ + (j - rows / 2.0) / zoom);
+                long key = ChunkPos.asLong(x >> 4, z >> 4);
+                if (key != lastKey) {
+                    chunk = CHUNKS.get(key);
+                    lastKey = key;
+                }
                 int rgb = ((x >> 7) + (z >> 7) & 1) == 0 ? 0x202030 : 0x282838; // sin explorar
-                byte[] chunk = CHUNKS.get(ChunkPos.asLong(x >> 4, z >> 4));
                 if (chunk != null) {
-                    int color = MapColor.byId(chunk[(z & 15) * 16 + (x & 15)] & 255).col;
-                    if (color != 0) rgb = color;
+                    int value = chunk[(z & 15) * 16 + (x & 15)] & 255;
+                    int color = MapColor.byId(value & 63).col;
+                    if (color != 0) {
+                        int shade = value >> 6;
+                        int light = shade == 1 ? 255 : shade == 2 ? 180 : 220;
+                        rgb = ((color >> 16 & 255) * light / 255) << 16
+                                | ((color >> 8 & 255) * light / 255) << 8 | (color & 255) * light / 255;
+                    }
                 }
                 // NativeImage usa el orden azul-verde-rojo
                 image.setPixelRGBA(i, j, 0xFF000000 | ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | (rgb >> 16));
@@ -228,39 +268,41 @@ public class BifrostMapScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        if (dirty) paint(); // como mucho una vez por fotograma
         renderBackground(g);
-        g.blit(textureId, left, top, columns * PIXEL, rows * PIXEL, 0, 0, columns, rows, columns, rows);
+        g.fill(left - 2, top - 2, left + mapWidth + 2, top + mapHeight + 2, 0xFF6A4FB0); // marco
+        g.blit(textureId, left, top, mapWidth, mapHeight, 0, 0, columns, rows, columns, rows);
         dot(g, minecraft.player.getBlockX(), minecraft.player.getBlockZ(), 0xFFFFFFFF);
         if (markX != null) dot(g, markX, markZ, 0xFFFF40FF);
 
         g.drawCenteredString(font, title, width / 2, 8, 0xFFFFFF);
-        int bottom = top + rows * PIXEL + 4;
+        int bottom = top + mapHeight + 5;
         String where = inside(mouseX, mouseY)
                 ? "X " + worldX(mouseX) + "  Z " + worldZ(mouseY)
                 : "Clic para marcar";
         g.drawCenteredString(font, where, width / 2, bottom, 0xFFFF80);
-        g.drawCenteredString(font, "Arrastra para moverte   Rueda: zoom (x" + scale + ")",
+        g.drawCenteredString(font, "Arrastra para moverte   Rueda: zoom   Espacio: centrar",
                 width / 2, bottom + 11, 0xAAAAAA);
     }
 
     private void dot(GuiGraphics g, int x, int z, int color) {
-        int px = left + (int) ((x - centerX) / scale + columns / 2.0) * PIXEL;
-        int py = top + (int) ((z - centerZ) / scale + rows / 2.0) * PIXEL;
+        int px = left + (int) (((x + 0.5 - centerX) * zoom + columns / 2.0) / detail);
+        int py = top + (int) (((z + 0.5 - centerZ) * zoom + rows / 2.0) / detail);
         if (!inside(px, py)) return;
         g.fill(px - 3, py - 3, px + 3, py + 3, 0xFF000000);
         g.fill(px - 2, py - 2, px + 2, py + 2, color);
     }
 
     private boolean inside(double mx, double my) {
-        return mx >= left && my >= top && mx < left + columns * PIXEL && my < top + rows * PIXEL;
+        return mx >= left && my >= top && mx < left + mapWidth && my < top + mapHeight;
     }
 
     private int worldX(double mx) {
-        return (int) Math.floor(centerX + ((mx - left) / PIXEL - columns / 2.0) * scale);
+        return (int) Math.floor(centerX + ((mx - left) * detail - columns / 2.0) / zoom);
     }
 
     private int worldZ(double my) {
-        return (int) Math.floor(centerZ + ((my - top) / PIXEL - rows / 2.0) * scale);
+        return (int) Math.floor(centerZ + ((my - top) * detail - rows / 2.0) / zoom);
     }
 
     @Override
@@ -272,9 +314,9 @@ public class BifrostMapScreen extends Screen {
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         dragged += Math.abs(dx) + Math.abs(dy);
-        centerX -= dx / PIXEL * scale;
-        centerZ -= dy / PIXEL * scale;
-        paint();
+        centerX -= dx * detail / zoom;
+        centerZ -= dy * detail / zoom;
+        dirty = true;
         return true;
     }
 
@@ -291,13 +333,19 @@ public class BifrostMapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double delta) {
-        scale = delta > 0 ? Math.max(1, scale / 2) : Math.min(64, scale * 2);
-        paint();
+        zoom = delta > 0 ? Math.min(16, zoom * 2) : Math.max(1.0 / 16, zoom / 2);
+        dirty = true;
         return true;
     }
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (key == GLFW.GLFW_KEY_SPACE) {
+            centerX = minecraft.player.getX();
+            centerZ = minecraft.player.getZ();
+            dirty = true;
+            return true;
+        }
         if (OPEN.matches(key, scan)) {
             onClose();
             return true;
