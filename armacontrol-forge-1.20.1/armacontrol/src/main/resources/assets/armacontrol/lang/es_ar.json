@@ -1,1 +1,17 @@
-{"item.armacontrol.moto_capitan": "Moto del Capitán", "item.armacontrol.chopper": "Chopper clásica", "entity.armacontrol.moto_capitan": "Moto del Capitán", "entity.armacontrol.chopper": "Chopper clásica", "item.armacontrol.trueno": "Moto Trueno", "entity.armacontrol.trueno": "Moto Trueno", "item.armacontrol.rutera": "Moto Rutera", "entity.armacontrol.rutera": "Moto Rutera", "item.armacontrol.auto_clasico": "Auto deportivo clásico", "entity.armacontrol.auto_clasico": "Auto deportivo clásico", "key.armacontrol.bifrost_map": "Mapa del Bifrost", "key.categories.armacontrol": "Armacontrol", "item.armacontrol.fragmento_mjolnir": "Fragmento del Mjolnir", "item.armacontrol.fragmento_stormbreaker": "Fragmento de la Stormbreaker"}
+{
+ "item.armacontrol.moto_capitan": "Moto del Capitán",
+ "item.armacontrol.chopper": "Chopper clásica",
+ "entity.armacontrol.moto_capitan": "Moto del Capitán",
+ "entity.armacontrol.chopper": "Chopper clásica",
+ "item.armacontrol.trueno": "Moto Trueno",
+ "entity.armacontrol.trueno": "Moto Trueno",
+ "item.armacontrol.rutera": "Moto Rutera",
+ "entity.armacontrol.rutera": "Moto Rutera",
+ "item.armacontrol.auto_clasico": "Auto deportivo clásico",
+ "entity.armacontrol.auto_clasico": "Auto deportivo clásico",
+ "key.armacontrol.bifrost_map": "Mapa del Bifrost",
+ "key.categories.armacontrol": "Armacontrol",
+ "item.armacontrol.fragmento_mjolnir": "Fragmento del Mjolnir",
+ "item.armacontrol.fragmento_stormbreaker": "Fragmento de la Stormbreaker",
+ "item.armacontrol.dispositivo_temporal": "Dispositivo temporal"
+}
