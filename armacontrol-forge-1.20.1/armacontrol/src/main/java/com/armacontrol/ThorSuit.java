@@ -251,27 +251,35 @@ public class ThorSuit {
             }
             return;
         }
+        // El traje no pasa por el inventario: desaparece y queda guardado en los datos del jugador
+        CompoundTag saved = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        String key = "armacontrolThorSuit";
         if (isSuit(chest)) {
-            // Quitarse el traje
-            if (inventory.getFreeSlot() < 0) {
-                p.displayClientMessage(Component.literal("No tienes espacio para guardar el traje"), true);
-                return;
-            }
+            saved.put(key, chest.save(new CompoundTag()));
             p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
-            inventory.add(chest.copy());
         } else {
-            int slot = -1;
-            for (int i = 0; i < inventory.items.size(); i++) {
+            ItemStack suit = ItemStack.of(saved.getCompound(key));
+            saved.remove(key);
+            // La primera vez se usa el que tengas en el inventario, o uno básico
+            for (int i = 0; suit.isEmpty() && i < inventory.items.size(); i++) {
                 if (isSuit(inventory.items.get(i))) {
-                    slot = i;
-                    break;
+                    suit = inventory.items.get(i);
+                    inventory.items.set(i, ItemStack.EMPTY);
                 }
             }
-            if (slot < 0) return; // sin mensaje: otros héroes usan la misma tecla
-            ItemStack suit = inventory.items.get(slot);
-            inventory.items.set(slot, chest.copy()); // tu pechera queda donde estaba el traje
+            if (suit.isEmpty()) {
+                ResourceLocation id = new ResourceLocation("powerborne", "thor_suit");
+                if (!ForgeRegistries.ITEMS.containsKey(id)) return;
+                suit = new ItemStack(ForgeRegistries.ITEMS.getValue(id));
+                suit.getOrCreateTag().putBoolean("cosmetic", true);
+            }
+            if (!chest.isEmpty()) {
+                ItemStack before = chest.copy();
+                if (!inventory.add(before)) p.drop(before, false);
+            }
             p.setItemSlot(EquipmentSlot.CHEST, suit);
         }
+        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, saved);
 
         p.getCooldowns().addCooldown(net.minecraft.world.item.Items.LIGHTNING_ROD, 30);
         ServerLevel level = p.serverLevel();
