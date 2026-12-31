@@ -1,34 +1,18 @@
 {
- "type": "minecraft:crafting_shapeless",
- "ingredients": [
-  {
+ "type": "minecraft:crafting_shaped",
+ "pattern": [
+  "FFF",
+  "FUF",
+  "FFF"
+ ],
+ "key": {
+  "F": {
    "item": "armacontrol:fragmento_stormbreaker"
   },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
-   "item": "armacontrol:fragmento_stormbreaker"
-  },
-  {
+  "U": {
    "item": "powerborne:uru_ingot"
   }
- ],
+ },
  "result": {
   "item": "powerborne:stormbreaker",
   "nbt": "{acRepaired:1b,acCracked:1b,acBadly:1b}"
