@@ -18,6 +18,8 @@ import java.util.zip.GZIPOutputStream;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
@@ -199,7 +201,10 @@ public class BifrostMapScreen extends Screen {
     private int columns, rows, mapWidth, mapHeight, left, top;
     private double detail; // puntos del mapa por cada unidad de la interfaz
     private double centerX, centerZ, dragged;
-    private boolean centered, dirty;
+    private boolean centered, dirty, onMap;
+    private static final int PANEL = 100; // ancho del panel de coordenadas
+    private EditBox boxX, boxZ;
+    private String textX = "", textZ = "";
     private Integer markX, markZ;
 
     private BifrostMapScreen() {
@@ -215,7 +220,7 @@ public class BifrostMapScreen extends Screen {
         }
         left = 8;
         top = 22;
-        mapWidth = width - 16;
+        mapWidth = width - 20 - PANEL;
         mapHeight = height - 54;
         // Un punto por píxel real de la pantalla (hasta 3, para no dar tirones)
         detail = Math.max(1, Math.min(3, minecraft.getWindow().getGuiScale()));
@@ -224,7 +229,51 @@ public class BifrostMapScreen extends Screen {
         if (texture != null) texture.close();
         texture = new DynamicTexture(columns, rows, false);
         minecraft.getTextureManager().register(textureId, texture);
+
+        int px = width - PANEL - 4;
+        boxX = coordinateBox(px, top + 24, "X", textX);
+        boxZ = coordinateBox(px, top + 60, "Z", textZ);
+        addRenderableWidget(Button.builder(Component.literal("Marcar"), b -> markTyped())
+                .bounds(px, top + 86, PANEL, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Mi posición"), b -> {
+            boxX.setValue(String.valueOf(minecraft.player.getBlockX()));
+            boxZ.setValue(String.valueOf(minecraft.player.getBlockZ()));
+            centerX = minecraft.player.getX();
+            centerZ = minecraft.player.getZ();
+            dirty = true;
+        }).bounds(px, top + 110, PANEL, 20).build());
         paint();
+    }
+
+    private EditBox coordinateBox(int x, int y, String name, String value) {
+        EditBox box = new EditBox(font, x + 1, y, PANEL - 2, 18, Component.literal(name));
+        box.setMaxLength(9);
+        box.setFilter(text -> text.matches("-?[0-9]*")); // solo números enteros
+        box.setValue(value);
+        box.setResponder(text -> {
+            if (name.equals("X")) textX = text;
+            else textZ = text;
+        });
+        return addRenderableWidget(box);
+    }
+
+    private void markTyped() {
+        try {
+            int x = Math.max(-29999000, Math.min(29999000, Integer.parseInt(boxX.getValue())));
+            int z = Math.max(-29999000, Math.min(29999000, Integer.parseInt(boxZ.getValue())));
+            mark(x, z);
+            centerX = x;
+            centerZ = z;
+            dirty = true;
+        } catch (NumberFormatException ex) {
+            minecraft.player.displayClientMessage(Component.literal("Escribe la X y la Z"), true);
+        }
+    }
+
+    private void mark(int x, int z) {
+        markX = x;
+        markZ = z;
+        Bifrost.CHANNEL.sendToServer(new Bifrost.Mark(x, z));
     }
 
     private void paint() {
@@ -275,14 +324,22 @@ public class BifrostMapScreen extends Screen {
         dot(g, minecraft.player.getBlockX(), minecraft.player.getBlockZ(), 0xFFFFFFFF);
         if (markX != null) dot(g, markX, markZ, 0xFFFF40FF);
 
+        int px = width - PANEL - 4;
+        g.drawString(font, "Coordenada X", px, top + 12, 0xFFFFFF);
+        g.drawString(font, "Coordenada Z", px, top + 48, 0xFFFFFF);
+        if (markX != null) {
+            g.drawString(font, "Marcado:", px, top + 138, 0xFF80FF);
+            g.drawString(font, markX + ", " + markZ, px, top + 149, 0xFF80FF);
+        }
+        super.render(g, mouseX, mouseY, partial); // cajas y botones
         g.drawCenteredString(font, title, width / 2, 8, 0xFFFFFF);
         int bottom = top + mapHeight + 5;
         String where = inside(mouseX, mouseY)
                 ? "X " + worldX(mouseX) + "  Z " + worldZ(mouseY)
                 : "Clic para marcar";
-        g.drawCenteredString(font, where, width / 2, bottom, 0xFFFF80);
+        g.drawCenteredString(font, where, left + mapWidth / 2, bottom, 0xFFFF80);
         g.drawCenteredString(font, "Arrastra para moverte   Rueda: zoom   Espacio: centrar",
-                width / 2, bottom + 11, 0xAAAAAA);
+                left + mapWidth / 2, bottom + 11, 0xAAAAAA);
     }
 
     private void dot(GuiGraphics g, int x, int z, int color) {
@@ -308,11 +365,15 @@ public class BifrostMapScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         dragged = 0;
+        onMap = inside(mx, my);
+        if (!onMap) return super.mouseClicked(mx, my, button);
+        setFocused(null);
         return true;
     }
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (!onMap) return super.mouseDragged(mx, my, button, dx, dy);
         dragged += Math.abs(dx) + Math.abs(dy);
         centerX -= dx * detail / zoom;
         centerZ -= dy * detail / zoom;
@@ -323,10 +384,13 @@ public class BifrostMapScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         // Si no arrastraste, es un clic para marcar
+        if (!onMap) return super.mouseReleased(mx, my, button);
+        onMap = false;
         if (button == 0 && dragged < 3 && inside(mx, my)) {
-            markX = worldX(mx);
-            markZ = worldZ(my);
-            Bifrost.CHANNEL.sendToServer(new Bifrost.Mark(markX, markZ));
+            int x = worldX(mx), z = worldZ(my);
+            boxX.setValue(String.valueOf(x));
+            boxZ.setValue(String.valueOf(z));
+            mark(x, z);
         }
         return true;
     }
@@ -340,6 +404,14 @@ public class BifrostMapScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        // Mientras escribes, las teclas son para la caja
+        if (getFocused() instanceof EditBox) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                markTyped();
+                return true;
+            }
+            return super.keyPressed(key, scan, modifiers);
+        }
         if (key == GLFW.GLFW_KEY_SPACE) {
             centerX = minecraft.player.getX();
             centerZ = minecraft.player.getZ();
