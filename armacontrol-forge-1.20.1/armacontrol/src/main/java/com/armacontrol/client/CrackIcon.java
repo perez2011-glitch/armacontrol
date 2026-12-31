@@ -42,9 +42,9 @@ public class CrackIcon {
         if (cracks <= 0) return false;
         g.pose().pushPose();
         g.pose().translate(0, 0, 200); // por encima del icono
-        for (int[] p : first) g.fill(x + p[0], y + p[1], x + p[0] + 1, y + p[1] + 1, 0xFF101015);
+        for (int[] p : first) g.fill(x + p[0], y + p[1], x + p[0] + 1, y + p[1] + 1, 0xFF404048);
         if (cracks > 1) {
-            for (int[] p : second) g.fill(x + p[0], y + p[1], x + p[0] + 1, y + p[1] + 1, 0xFF101015);
+            for (int[] p : second) g.fill(x + p[0], y + p[1], x + p[0] + 1, y + p[1] + 1, 0xFF404048);
         }
         g.pose().popPose();
         return false;

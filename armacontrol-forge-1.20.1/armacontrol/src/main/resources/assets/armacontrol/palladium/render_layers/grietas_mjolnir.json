@@ -3,7 +3,7 @@
  "layers": [
   {
    "type": "geckolib:default",
-   "model": "powerborne:geo/mjolnir_item.geo.json",
+   "model": "armacontrol:geo/mjolnir_item.geo.json",
    "texture": {
     "type": "palladium:default",
     "base": "armacontrol:textures/models/grietas_mjolnir_#nivel.png",
@@ -45,11 +45,12 @@
      "type": "palladium:entity_type",
      "entity_type": "minecraft:armor_stand"
     }
-   ]
+   ],
+   "render_type": "cutout"
   },
   {
    "type": "geckolib:default",
-   "model": "powerborne:geo/mjolnir.geo.json",
+   "model": "armacontrol:geo/mjolnir.geo.json",
    "texture": {
     "type": "palladium:default",
     "base": "armacontrol:textures/models/grietas_mjolnir_#nivel.png",
@@ -94,11 +95,12 @@
       "entity_type": "minecraft:armor_stand"
      }
     }
-   ]
+   ],
+   "render_type": "cutout"
   },
   {
    "type": "geckolib:default",
-   "model": "powerborne:geo/mjolnir_fp.geo.json",
+   "model": "armacontrol:geo/mjolnir_fp.geo.json",
    "texture": {
     "type": "palladium:default",
     "base": "armacontrol:textures/models/grietas_mjolnir_#nivel.png",
@@ -136,7 +138,8 @@
      }
     }
    ],
-   "third_person_conditions": false
+   "third_person_conditions": false,
+   "render_type": "cutout"
   }
  ]
 }
