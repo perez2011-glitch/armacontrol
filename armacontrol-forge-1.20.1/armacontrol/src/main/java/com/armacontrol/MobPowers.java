@@ -110,7 +110,7 @@ public class MobPowers {
         e.addEffect(new MobEffectInstance(type, -1, level, false, false));
     }
 
-    private static void give(Mob mob, String power) {
+    static void give(Mob mob, String power) {
         for (String p : POWERS) mob.removeTag(PREFIX + p);
         mob.addTag(ROLLED);
         mob.addTag(PREFIX + power);
