@@ -31,6 +31,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -268,9 +269,62 @@ public class ServerControl {
         boolean mjolnir = target.getTags().contains("powerborne.mjolnir");
         if (!mjolnir && !target.getTags().contains("powerborne.stormbreaker")) return;
         if (mjolnir && !isWorthy(p)) return; // el Mjolnir sigue exigiendo ser digno
+        // El del cráter no recibe dueño: así Thor no puede llamarlo antes de levantarlo
+        if (target.getTags().contains("powerborne.fresh")) {
+            liftCrater(e, p, target);
+            return;
+        }
         String text = "data merge entity @s {KubeJSPersistentData:{OwnerUUID:\"" + p.getStringUUID() + "\"}}";
         command(target, text);
         if (target.getVehicle() != null) command(target.getVehicle(), text);
+    }
+
+    // Digno y con poderes: levanta el del cráter sin convertirse en Thor.
+    // Sin poderes no se hace nada aquí y Powerborne le da los poderes de Thor.
+    private static void liftCrater(PlayerInteractEvent.EntityInteract e, ServerPlayer p, Entity target) {
+        if (e.getHand() != InteractionHand.MAIN_HAND || !p.getMainHandItem().isEmpty()
+                || !readPowers(p).contains("powerborne:")) return;
+        ArmorStand stand = p.serverLevel().getEntitiesOfClass(ArmorStand.class,
+                target.getBoundingBox().inflate(1.0),
+                a -> a.getTags().contains("powerborne.fresh") && a.getTags().contains("powerborne.mjolnir"))
+                .stream().findFirst().orElse(null);
+        if (stand == null) return;
+
+        ItemStack item = stand.getMainHandItem().copy();
+        if (item.isEmpty()) {
+            ResourceLocation id = new ResourceLocation("powerborne", "mjolnir");
+            if (!ForgeRegistries.ITEMS.containsKey(id)) return;
+            item = new ItemStack(ForgeRegistries.ITEMS.getValue(id));
+            item.getOrCreateTag().putBoolean("Unbreakable", true);
+        }
+        p.setItemInHand(InteractionHand.MAIN_HAND, item);
+        stand.discard();
+        target.discard();
+        STANDS.remove(stand);
+        e.setCanceled(true);
+
+        LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(p.serverLevel());
+        if (bolt != null) {
+            bolt.moveTo(p.position());
+            bolt.setVisualOnly(true);
+            p.serverLevel().addFreshEntity(bolt);
+        }
+    }
+
+    // Quita un martillo del cráter de las listas de "Call Weapon" (por si ya estaba anotado)
+    private static void forget(MinecraftServer server, ArmorStand st) {
+        if (!st.saveWithoutId(new CompoundTag()).getCompound("KubeJSPersistentData")
+                .getString("OwnerUUID").isEmpty()) {
+            command(st, "data merge entity @s {KubeJSPersistentData:{OwnerUUID:\"\"}}");
+        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            try {
+                CompoundTag data = (CompoundTag) p.getClass().getMethod("kjs$getPersistentData").invoke(p);
+                data.getCompound("MjolnirStandLocs").remove(st.getStringUUID());
+            } catch (ReflectiveOperationException ex) {
+                return;
+            }
+        }
     }
 
     private static boolean isWorthy(ServerPlayer p) {
@@ -284,7 +338,10 @@ public class ServerControl {
         STANDS.removeIf(st -> st.isRemoved()
                 || !(st.getTags().contains("powerborne.mjolnir") || st.getTags().contains("powerborne.stormbreaker")));
         for (ArmorStand st : STANDS) {
-            if (st.getTags().contains("powerborne.fresh")) continue; // el del cráter hay que levantarlo
+            if (st.getTags().contains("powerborne.fresh")) { // el del cráter hay que levantarlo
+                forget(server, st);
+                continue;
+            }
             ItemStack item = st.getMainHandItem();
             if (item.isEmpty()) continue;
             boolean mjolnir = st.getTags().contains("powerborne.mjolnir");
