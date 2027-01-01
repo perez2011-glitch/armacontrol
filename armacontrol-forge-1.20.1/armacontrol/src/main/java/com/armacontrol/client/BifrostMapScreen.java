@@ -42,7 +42,7 @@ import org.lwjgl.glfw.GLFW;
 
 /** Mapa del Bifrost: recuerda el terreno por el que pasas y solo se abre con la Stormbreaker. */
 public class BifrostMapScreen extends Screen {
-    private static final KeyMapping OPEN = new KeyMapping("key.armacontrol.bifrost_map",
+    private static final KeyMapping OPEN = new KeyMapping("key.armacontrol.abrir_mapa",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.armacontrol");
 
     // Terreno explorado: por cada chunk, 256 bytes con el color de mapa de cada bloque

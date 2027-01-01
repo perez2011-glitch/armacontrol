@@ -9,9 +9,10 @@
  "entity.armacontrol.rutera": "Moto Rutera",
  "item.armacontrol.auto_clasico": "Auto deportivo clásico",
  "entity.armacontrol.auto_clasico": "Auto deportivo clásico",
- "key.armacontrol.bifrost_map": "Mapa del Bifrost",
  "key.categories.armacontrol": "Armacontrol",
  "item.armacontrol.fragmento_mjolnir": "Fragmento del Mjolnir",
  "item.armacontrol.fragmento_stormbreaker": "Fragmento de la Stormbreaker",
- "item.armacontrol.dispositivo_temporal": "Dispositivo temporal"
+ "item.armacontrol.dispositivo_temporal": "Dispositivo temporal",
+ "key.armacontrol.abrir_mapa": "Mapa del Bifrost",
+ "key.armacontrol.abrir_reclutas": "Reclutamiento"
 }

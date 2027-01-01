@@ -18,7 +18,7 @@ import org.lwjgl.glfw.GLFW;
 
 /** Pantalla de reclutamiento (tecla J). */
 public class RecruitScreen extends Screen {
-    private static final KeyMapping OPEN = new KeyMapping("key.armacontrol.recruit",
+    private static final KeyMapping OPEN = new KeyMapping("key.armacontrol.abrir_reclutas",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, "key.categories.armacontrol");
     private static final String[] NAMES = {"Capitán", "Thor", "Sentry", "Spider-Man", "Hulk", "Superman"};
 

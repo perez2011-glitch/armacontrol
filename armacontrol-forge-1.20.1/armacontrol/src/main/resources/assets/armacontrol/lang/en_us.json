@@ -9,9 +9,10 @@
  "entity.armacontrol.rutera": "Moto Rutera",
  "item.armacontrol.auto_clasico": "Classic Muscle Car",
  "entity.armacontrol.auto_clasico": "Classic Muscle Car",
- "key.armacontrol.bifrost_map": "Bifrost map",
  "key.categories.armacontrol": "Armacontrol",
  "item.armacontrol.fragmento_mjolnir": "Mjolnir Shard",
  "item.armacontrol.fragmento_stormbreaker": "Stormbreaker Shard",
- "item.armacontrol.dispositivo_temporal": "Time Device"
+ "item.armacontrol.dispositivo_temporal": "Time Device",
+ "key.armacontrol.abrir_mapa": "Bifrost Map",
+ "key.armacontrol.abrir_reclutas": "Recruitment"
 }
