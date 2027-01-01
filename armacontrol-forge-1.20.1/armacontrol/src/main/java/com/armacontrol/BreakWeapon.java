@@ -124,7 +124,7 @@ public class BreakWeapon {
     }
 
     // Como en Ragnarok: estalla en pedazos con una onda de energía
-    private static void shatter(ServerLevel level, Entity stand, ResourceLocation shardId) {
+    static void shatter(ServerLevel level, Entity stand, ResourceLocation shardId) {
         double x = stand.getX(), y = stand.getY() + 0.7, z = stand.getZ();
         for (Entity rider : new ArrayList<>(stand.getPassengers())) rider.discard();
         stand.discard();

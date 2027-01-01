@@ -342,6 +342,7 @@ public class ServerControl {
                 forget(server, st);
                 continue;
             }
+            if (st.getTags().contains("armacontrol.held")) continue; // agarrado con telequinesis: no se puede llamar
             ItemStack item = st.getMainHandItem();
             if (item.isEmpty()) continue;
             boolean mjolnir = st.getTags().contains("powerborne.mjolnir");
